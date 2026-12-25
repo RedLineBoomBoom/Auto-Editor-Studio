@@ -106,25 +106,6 @@ Auto Editor Studio uses **Bring-Your-Own-Keys (BYOK)** — your keys are stored 
 
 ---
 
-## Project Architecture
-
-```text
-Auto-Editor-Studio/
-├── Auto Editor Studio.exe       # Native Windows x64 WebView2 desktop shell
-├── desktop/                     # C# WinForms WebView2 host source & runtime DLLs
-├── setup/                       # Native Windows Setup Wizard (.exe + C# source + .bat/.ps1)
-├── presets/brands/              # 11 original JSON Brand Kit presets
-├── assets/                      # App icons & SFX/BGM folders
-└── src/
-    ├── server/                  # Pre-compiled Express API & background job manager
-    ├── pipeline/                # YouTube downloader, stitcher, chapter clipper, STT, rough-cut, AI Director, QA, renderer
-    ├── remotion/                # 1080×1920 30fps Remotion composition, 7 visual styles, motion curves
-    ├── schema/                  # Zod schemas for BrandKit, TimelineEDL, and ExportOptions
-    └── ui/                      # Vite + React Studio UI (Create, Projects + Inline Timeline, NLE Timeline Editor, Brand Kits, Settings)
-```
-
----
-
 ## Requirements
 
 - **OS:** Windows 10 or Windows 11 (64-bit) with Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11)
