@@ -1,0 +1,28 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Secrets & environment config (NEVER commit personal API keys)
+.env
+.env.*
+!.env.example
+
+# User projects, raw footage, and rendered outputs
+projects/
+File Mentah/
+
+# Downloaded external binaries (auto-downloaded on first use)
+tools/
+
+# Generated & personal third-party audio packs
+assets/sfx/generated/
+assets/sfx/Essentials SFX/
+assets/sfx/Grind Tend SFX/
+assets/bgm/*/*.mp3
+assets/bgm/*/*.wav
+
+# Logs & OS junk
+logs/
+*.log
+.DS_Store
+Thumbs.db

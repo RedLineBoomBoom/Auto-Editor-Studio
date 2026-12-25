@@ -1,0 +1,41 @@
+{
+  "id": "warm-paper",
+  "name": "Warm Paper Editorial",
+  "creatorHandle": "",
+  "description": "Tactile magazine-editorial aesthetic with warm paper surface, charcoal ink, and terracotta accent.",
+  "register": "editorial",
+  "intensity": "balanced",
+  "surfaceStyle": "paper-grain",
+  "colors": {
+    "canvasBg": "#F5F1E8",
+    "canvasPattern": "rgba(28, 25, 23, 0.055)",
+    "surface": "#FFFDF8",
+    "surfaceBorder": "rgba(28, 25, 23, 0.12)",
+    "textPrimary": "#1C1917",
+    "textMuted": "#57534E",
+    "accent": "#C2410C",
+    "accentSoft": "rgba(194, 65, 12, 0.11)",
+    "accentText": "#FFFDF8",
+    "captionText": "#FAF7F2",
+    "captionHighlight": "#FDBA74",
+    "captionStroke": "rgba(18, 16, 14, 0.78)"
+  },
+  "typography": {
+    "displayFont": "Plus Jakarta Sans",
+    "serifFont": "Instrument Serif",
+    "captionScale": 1.0
+  },
+  "frameStyle": {
+    "cornerRadius": 14,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "warm",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -9,
+    "silenceThresholdMs": 420,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

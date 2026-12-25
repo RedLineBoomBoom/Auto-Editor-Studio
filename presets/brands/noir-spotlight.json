@@ -1,0 +1,44 @@
+{
+  "id": "noir-spotlight",
+  "name": "Noir Spotlight Studio",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya noir sinematik dengan sorotan lampu kerucut dari atas, ruang gelap pekat, ikon kaca minimalis, dan tipografi 3-tingkat raksasa tanpa kotak.",
+  "register": "premium",
+  "intensity": "balanced",
+  "layoutArchitecture": "dark-spotlight",
+  "surfaceStyle": "hairline-dark",
+  "colors": {
+    "canvasBg": "#06070A",
+    "canvasPattern": "rgba(255, 255, 255, 0.04)",
+    "surface": "#12141A",
+    "surfaceBorder": "rgba(255, 255, 255, 0.14)",
+    "textPrimary": "#FFFFFF",
+    "textMuted": "#9CA3AF",
+    "accent": "#EA580C",
+    "accentSoft": "rgba(234, 88, 12, 0.22)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#FB923C",
+    "captionStroke": "rgba(5, 6, 8, 0.94)"
+  },
+  "typography": {
+    "displayFont": "Inter",
+    "serifFont": "Instrument Serif",
+    "captionScale": 1.04,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 16,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "minimal",
+    "bgmDuckDb": -22,
+    "sfxGainDb": -11,
+    "silenceThresholdMs": 400,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

@@ -1,0 +1,41 @@
+{
+  "id": "swiss-modular",
+  "name": "Swiss Modular",
+  "creatorHandle": "",
+  "description": "High-precision Swiss typographic system with crisp architectural hairlines, stark monochrome contrast, and vermilion accent.",
+  "register": "technical",
+  "intensity": "balanced",
+  "surfaceStyle": "swiss-grid",
+  "colors": {
+    "canvasBg": "#F7F7F5",
+    "canvasPattern": "rgba(17, 17, 17, 0.07)",
+    "surface": "#FFFFFF",
+    "surfaceBorder": "rgba(17, 17, 17, 0.18)",
+    "textPrimary": "#111111",
+    "textMuted": "#52525B",
+    "accent": "#DC2626",
+    "accentSoft": "rgba(220, 38, 38, 0.10)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#FCA5A5",
+    "captionStroke": "rgba(10, 10, 10, 0.82)"
+  },
+  "typography": {
+    "displayFont": "Inter",
+    "serifFont": "Newsreader",
+    "captionScale": 0.98
+  },
+  "frameStyle": {
+    "cornerRadius": 4,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.44
+  },
+  "audio": {
+    "bgmMood": "minimal",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -9,
+    "silenceThresholdMs": 380,
+    "silenceDb": -35
+  },
+  "glossary": []
+}

@@ -1,0 +1,44 @@
+{
+  "id": "sketch-board",
+  "name": "Editorial Sketch Lab",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya papan sketsa editorial dengan kertas drafting dot-grid, garis tepi tinta tegas 3px, bayangan hard offset, dan satu aksen merah tajam.",
+  "register": "technical",
+  "intensity": "balanced",
+  "layoutArchitecture": "sketch-board",
+  "surfaceStyle": "swiss-grid",
+  "colors": {
+    "canvasBg": "#F5F3EC",
+    "canvasPattern": "rgba(20, 20, 20, 0.11)",
+    "surface": "#FFFFFF",
+    "surfaceBorder": "#141414",
+    "textPrimary": "#141414",
+    "textMuted": "#525252",
+    "accent": "#C81E1E",
+    "accentSoft": "rgba(200, 30, 30, 0.12)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#FCA5A5",
+    "captionStroke": "rgba(12, 12, 12, 0.92)"
+  },
+  "typography": {
+    "displayFont": "Space Grotesk",
+    "serifFont": "Newsreader",
+    "captionScale": 1.0,
+    "captionTreatment": "editorial-caret"
+  },
+  "frameStyle": {
+    "cornerRadius": 8,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.44
+  },
+  "audio": {
+    "bgmMood": "minimal",
+    "bgmDuckDb": -21,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 390,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

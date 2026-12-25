@@ -1,0 +1,44 @@
+{
+  "id": "dome-cobalt",
+  "name": "Dome Arch Studio",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya infografis edukasi bersih dengan kubah setengah lingkaran berbusur ganda (solid + putus-putus) di bawah, diagram jaringan radial, mockup device 3D, dan tipografi 3-suara ber-outline putih.",
+  "register": "editorial",
+  "intensity": "balanced",
+  "layoutArchitecture": "dome-infographic",
+  "surfaceStyle": "atelier-grid",
+  "colors": {
+    "canvasBg": "#F4F7FB",
+    "canvasPattern": "rgba(11, 92, 173, 0.08)",
+    "surface": "#FFFFFF",
+    "surfaceBorder": "rgba(11, 92, 173, 0.16)",
+    "textPrimary": "#131C2B",
+    "textMuted": "#526075",
+    "accent": "#0B5CAD",
+    "accentSoft": "rgba(11, 92, 173, 0.12)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#0B5CAD",
+    "captionStroke": "rgba(255, 255, 255, 0.96)"
+  },
+  "typography": {
+    "displayFont": "Plus Jakarta Sans",
+    "serifFont": "Instrument Serif",
+    "captionScale": 1.0,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 18,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.56
+  },
+  "audio": {
+    "bgmMood": "corporate",
+    "bgmDuckDb": -21,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 400,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

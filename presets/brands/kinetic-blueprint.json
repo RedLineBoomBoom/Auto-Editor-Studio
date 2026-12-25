@@ -1,0 +1,44 @@
+{
+  "id": "kinetic-blueprint",
+  "name": "Kinetic Blueprint Studio",
+  "creatorHandle": "",
+  "seriesBadge": "EP. 01",
+  "description": "Template orisinil berenergi cepat ala serial kreator modern — grid arsitektural midnight slate, aksen biru kobalt & es, pita sorot miring pada kata kunci, serta ritme motion UI yang rapat.",
+  "register": "technical",
+  "intensity": "dynamic",
+  "layoutArchitecture": "motion-canvas",
+  "surfaceStyle": "blueprint-grid",
+  "colors": {
+    "canvasBg": "#0F172A",
+    "canvasPattern": "rgba(148, 163, 184, 0.14)",
+    "surface": "#1E293B",
+    "surfaceBorder": "rgba(148, 163, 184, 0.24)",
+    "textPrimary": "#F8FAFC",
+    "textMuted": "#94A3B8",
+    "accent": "#2563EB",
+    "accentSoft": "rgba(37, 99, 235, 0.22)",
+    "accentText": "#FFFFFF",
+    "captionText": "#F8FAFC",
+    "captionHighlight": "#38BDF8",
+    "captionStroke": "rgba(10, 14, 24, 0.94)"
+  },
+  "typography": {
+    "displayFont": "Space Grotesk",
+    "serifFont": "Instrument Serif",
+    "captionScale": 1.04,
+    "captionTreatment": "ribbon-box"
+  },
+  "frameStyle": {
+    "cornerRadius": 20,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.46
+  },
+  "audio": {
+    "bgmMood": "corporate",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 360,
+    "silenceDb": -35
+  },
+  "glossary": ["AI", "workflow", "sistem", "funnel", "closing", "konten", "otomasi", "DM"]
+}

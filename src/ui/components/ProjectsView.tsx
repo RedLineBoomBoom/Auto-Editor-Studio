@@ -1,0 +1,1277 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Code2,
+  Download,
+  ExternalLink,
+  Eye,
+  Film,
+  FolderOpen,
+  RefreshCw,
+  Save,
+  Sliders,
+  Subtitles,
+  Trash2,
+  Zap,
+} from "lucide-react";
+import {
+  apiJson,
+  type BrandKit,
+  type ExportOptions,
+  type GraphicOverlay,
+  type JobState,
+  type ProjectDetail,
+  type ProjectSummary,
+  type TimelineEDL,
+} from "../types";
+import { ExportSettingsPanel } from "./ExportSettingsPanel";
+import { InlineVideoTimeline } from "./InlineVideoTimeline";
+import { SubtitleEditor } from "./SubtitleEditor";
+
+function computeLiveObjectPosX(
+  focusX: number,
+  sourceAspect: "9:16" | "16:9" | "other",
+  w: number,
+  h: number
+): number {
+  if (sourceAspect !== "16:9") return Math.round(focusX * 100);
+  const renderedW = h * (16 / 9);
+  if (renderedW <= w + 1) return 50;
+  const p = (focusX * renderedW - w / 2) / (renderedW - w);
+  return Math.round(Math.max(0, Math.min(1, p)) * 1000) / 10;
+}
+
+export const ProjectsView: React.FC<{
+  projects: ProjectSummary[];
+  brands: BrandKit[];
+  initialSelectedId: string | null;
+  activeJob: JobState | null;
+  isActive: boolean;
+  onStartJob: (job: JobState) => void;
+  onOpenInEditor?: (projectId: string) => void;
+  onRefresh: () => Promise<void>;
+}> = ({
+  projects,
+  brands,
+  initialSelectedId,
+  activeJob,
+  isActive,
+  onStartJob,
+  onOpenInEditor,
+  onRefresh,
+}) => {
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialSelectedId ?? projects[0]?.id ?? null
+  );
+  const [detail, setDetail] = useState<ProjectDetail | null>(null);
+  const [draftTimeline, setDraftTimeline] = useState<TimelineEDL | null>(null);
+  const [edlText, setEdlText] = useState("");
+  const [overrideBrandId, setOverrideBrandId] = useState("");
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Live Preview, Subtitle Editor & Export Settings state
+  const [editorTab, setEditorTab] = useState<"subtitles" | "export" | "json">(
+    "subtitles"
+  );
+  const [exportOpts, setExportOpts] = useState<ExportOptions>({
+    format: "mp4",
+    codec: "libx264",
+    crf: 18,
+  });
+  const [fastExporting, setFastExporting] = useState(false);
+  const [playerMode, setPlayerMode] = useState<"final" | "live">("final");
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+  const [subDirty, setSubDirty] = useState(false);
+  const [savingSub, setSavingSub] = useState(false);
+  const [trimming, setTrimming] = useState(false);
+  const [previewRange, setPreviewRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 0,
+  });
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const lastSavedTimeRef = useRef<number>(0);
+  const pendingSeekVideoTimeRef = useRef<number | null>(null);
+  const lastSrcRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (initialSelectedId) setSelectedId(initialSelectedId);
+    else if (!selectedId && projects.length > 0) setSelectedId(projects[0].id);
+  }, [initialSelectedId, projects, selectedId]);
+
+  const loadDetail = async (id: string) => {
+    try {
+      const data = await apiJson<ProjectDetail>(
+        `/api/projects/${encodeURIComponent(id)}`
+      );
+      setDetail(data);
+      setDraftTimeline(data.timeline);
+      setEdlText(data.timeline ? JSON.stringify(data.timeline, null, 2) : "");
+      setOverrideBrandId(data.timeline?.brandId ?? "warm-paper");
+      setPreviewRange({ start: 0, end: data.timeline?.durationSec ?? 0 });
+      setCurrentTimeSec(0);
+      setSubDirty(false);
+      setErrorMsg(null);
+      if (!data.hasFinalMp4 && data.roughCutUrl) {
+        setPlayerMode("live");
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId);
+    else {
+      setDetail(null);
+      setDraftTimeline(null);
+    }
+  }, [selectedId, projects]);
+
+  useEffect(() => {
+    if (
+      activeJob &&
+      activeJob.projectId === selectedId &&
+      activeJob.status === "completed"
+    ) {
+      setStatusMsg("Render selesai — video final sudah diperbarui.");
+    }
+  }, [activeJob, selectedId]);
+
+  // Immediately stop & release video decoder memory whenever user leaves this tab or window hides
+  useEffect(() => {
+    const releaseVideo = () => {
+      const v = videoRef.current;
+      if (v) {
+        lastSavedTimeRef.current = v.currentTime || 0;
+        v.pause();
+        v.removeAttribute("src");
+        v.load();
+      }
+      setIsVideoPlaying(false);
+    };
+
+    if (!isActive) {
+      releaseVideo();
+      setLightboxUrl(null);
+      return;
+    }
+
+    const onVisChange = () => {
+      if (document.hidden && videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+        setIsVideoPlaying(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisChange);
+      releaseVideo();
+    };
+  }, [isActive]);
+
+  const clipDur = draftTimeline?.durationSec ?? 0;
+  const masterOffset = detail?.masterSource?.windowStartSec ?? 0;
+  const canStreamMaster = Boolean(
+    detail?.masterSource?.hasMaster &&
+      detail.masterSource.knownWindow &&
+      detail.masterSource.masterVideoUrl
+  );
+  const isRangeExtended =
+    canStreamMaster &&
+    (previewRange.start < -0.05 ||
+      previewRange.end > clipDur + 0.05 ||
+      currentTimeSec < -0.05 ||
+      currentTimeSec > clipDur + 0.05);
+  const isRangeTrimmed =
+    clipDur > 0 &&
+    !isRangeExtended &&
+    (previewRange.start > 0.05 || previewRange.end < clipDur - 0.05);
+
+  const liveVideoSrc = isRangeExtended
+    ? detail?.masterSource?.masterVideoUrl ?? null
+    : playerMode === "live" && detail?.roughCutUrl
+      ? detail.roughCutUrl
+      : detail?.finalUrl ?? detail?.roughCutUrl ?? null;
+
+  // Sync playhead smoothly during playback AND auto-stop at previewRange.end when previewing a new duration
+  useEffect(() => {
+    if (!isActive || !isVideoPlaying) return;
+    let rafId = 0;
+    const tick = () => {
+      const v = videoRef.current;
+      if (v && !v.paused && !v.ended) {
+        const relT = isRangeExtended ? v.currentTime - masterOffset : v.currentTime;
+        setCurrentTimeSec((prev) => (Math.abs(relT - prev) > 0.025 ? relT : prev));
+
+        const hasActiveRange =
+          clipDur > 0 &&
+          (Math.abs(previewRange.start) > 0.05 ||
+            Math.abs(previewRange.end - clipDur) > 0.05);
+        if (hasActiveRange && relT >= previewRange.end - 0.04) {
+          v.pause();
+          setIsVideoPlaying(false);
+          setCurrentTimeSec(previewRange.end);
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setIsVideoPlaying(false);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    isActive,
+    isVideoPlaying,
+    isRangeExtended,
+    masterOffset,
+    clipDur,
+    previewRange.start,
+    previewRange.end,
+  ]);
+
+  const handleSeek = (relSec: number) => {
+    const needsMaster =
+      canStreamMaster &&
+      (relSec < -0.05 ||
+        relSec > clipDur + 0.05 ||
+        previewRange.start < -0.05 ||
+        previewRange.end > clipDur + 0.05);
+    const targetSrc = needsMaster
+      ? detail?.masterSource?.masterVideoUrl ?? null
+      : detail?.roughCutUrl ?? detail?.finalUrl ?? null;
+    const targetVideoTime = needsMaster
+      ? Math.max(0, masterOffset + relSec)
+      : Math.max(0, relSec);
+
+    setCurrentTimeSec(relSec);
+
+    if (!needsMaster && playerMode !== "live" && detail?.roughCutUrl) {
+      pendingSeekVideoTimeRef.current = targetVideoTime;
+      setPlayerMode("live");
+      return;
+    }
+
+    if (targetSrc !== lastSrcRef.current) {
+      pendingSeekVideoTimeRef.current = targetVideoTime;
+      return;
+    }
+
+    if (videoRef.current && videoRef.current.readyState >= 1) {
+      videoRef.current.currentTime = targetVideoTime;
+    } else {
+      pendingSeekVideoTimeRef.current = targetVideoTime;
+    }
+  };
+
+  const handleCaptionsChange = (nextCaptions: TimelineEDL["captions"]) => {
+    if (!draftTimeline) return;
+    const updated: TimelineEDL = { ...draftTimeline, captions: nextCaptions };
+    setDraftTimeline(updated);
+    setEdlText(JSON.stringify(updated, null, 2));
+    setSubDirty(true);
+    if (playerMode !== "live" && detail?.roughCutUrl) {
+      setPlayerMode("live");
+    }
+  };
+
+  const handleSaveSubtitles = async () => {
+    if (!selectedId || !draftTimeline) return;
+    setSavingSub(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await apiJson<{ timeline: TimelineEDL }>(
+        `/api/projects/${encodeURIComponent(selectedId)}/timeline`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(draftTimeline),
+        }
+      );
+      setDraftTimeline(res.timeline);
+      setEdlText(JSON.stringify(res.timeline, null, 2));
+      setSubDirty(false);
+      setStatusMsg(
+        "Perubahan subtitle tersimpan! Klik 'Render Ulang MP4' untuk menyimpan ke video final."
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingSub(false);
+    }
+  };
+
+  const handleSaveTimelineJson = async () => {
+    if (!selectedId) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const parsed = JSON.parse(edlText);
+      const res = await apiJson<{ timeline: TimelineEDL }>(
+        `/api/projects/${encodeURIComponent(selectedId)}/timeline`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed),
+        }
+      );
+      setDraftTimeline(res.timeline);
+      setEdlText(JSON.stringify(res.timeline, null, 2));
+      setSubDirty(false);
+      setStatusMsg("timeline.json tersimpan & SFX otomatis disinkronkan.");
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRerender = async () => {
+    if (!selectedId) return;
+    if (subDirty && draftTimeline) {
+      await handleSaveSubtitles();
+    }
+    setErrorMsg(null);
+    setStatusMsg(
+      `Memulai render ulang (${exportOpts.format.toUpperCase()} • CRF ${exportOpts.crf})...`
+    );
+    try {
+      const res = await apiJson<{ job: JobState }>(
+        `/api/jobs/render/${encodeURIComponent(selectedId)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            brandId: overrideBrandId,
+            exportOptions: exportOpts,
+          }),
+        }
+      );
+      onStartJob(res.job);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleFastExport = async () => {
+    if (!selectedId) return;
+    setFastExporting(true);
+    setErrorMsg(null);
+    setStatusMsg(
+      `Mengekspor cepat ke ${exportOpts.format.toUpperCase()} (${exportOpts.codec}, CRF ${exportOpts.crf})...`
+    );
+    try {
+      const res = await apiJson<{
+        file: { name: string; format: string; sizeMb: number; url: string };
+      }>(`/api/projects/${encodeURIComponent(selectedId)}/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(exportOpts),
+      });
+      setStatusMsg(
+        `Export selesai: ${res.file.name} (${res.file.sizeMb} MB) siap diunduh.`
+      );
+      await loadDetail(selectedId);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setFastExporting(false);
+    }
+  };
+
+  const handleOpenFolder = async () => {
+    if (!selectedId) return;
+    await apiJson(
+      `/api/projects/${encodeURIComponent(selectedId)}/open-folder`,
+      { method: "POST" }
+    );
+  };
+
+  const handleOpenStudio = async () => {
+    if (!selectedId) return;
+    setStatusMsg("Membuka Remotion Studio di jendela baru...");
+    await apiJson(
+      `/api/projects/${encodeURIComponent(selectedId)}/open-studio`,
+      { method: "POST" }
+    );
+  };
+
+  const handleDelete = async (id: string) => {
+    if (
+      !window.confirm(`Hapus proyek "${id}" beserta seluruh file outputnya?`)
+    ) {
+      return;
+    }
+    await apiJson(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    setSelectedId(null);
+    await onRefresh();
+  };
+
+  const handleTogglePlay = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      const hasCustomRange =
+        clipDur > 0 &&
+        (Math.abs(previewRange.start) > 0.05 ||
+          Math.abs(previewRange.end - clipDur) > 0.05);
+      if (
+        hasCustomRange &&
+        (currentTimeSec < previewRange.start - 0.1 ||
+          currentTimeSec >= previewRange.end - 0.15)
+      ) {
+        const startT = isRangeExtended
+          ? Math.max(0, masterOffset + previewRange.start)
+          : Math.max(0, previewRange.start);
+        v.currentTime = startT;
+        setCurrentTimeSec(previewRange.start);
+      }
+      void v.play();
+    } else {
+      v.pause();
+    }
+  };
+
+  const handleInlineGraphicsChange = (nextGraphics: GraphicOverlay[]) => {
+    if (!draftTimeline) return;
+    const next = { ...draftTimeline, graphics: nextGraphics };
+    setDraftTimeline(next);
+    setEdlText(JSON.stringify(next, null, 2));
+    setSubDirty(true);
+  };
+
+  const handleApplyInlineTrim = async (
+    startSec: number,
+    endSec: number,
+    renderAfter: boolean
+  ) => {
+    if (!selectedId) return;
+    setTrimming(true);
+    setErrorMsg(null);
+    setStatusMsg(
+      renderAfter
+        ? "Memotong durasi video & memulai render ulang..."
+        : "Memotong durasi video & menyinkronkan subtitle/grafis..."
+    );
+    try {
+      const res = await apiJson<{ timeline: TimelineEDL; job?: JobState | null }>(
+        `/api/projects/${encodeURIComponent(selectedId)}/trim-duration`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            startSec,
+            endSec,
+            renderAfter,
+            brandId: overrideBrandId,
+            exportOptions: exportOpts,
+          }),
+        }
+      );
+      setDraftTimeline(res.timeline);
+      setEdlText(JSON.stringify(res.timeline, null, 2));
+      setSubDirty(false);
+      setCurrentTimeSec(0);
+      if (res.job) {
+        onStartJob(res.job);
+      } else {
+        setPlayerMode("live");
+        setStatusMsg(
+          `Durasi berhasil dipotong menjadi ${res.timeline.durationSec.toFixed(1)}s! Klik 'Render Ulang' untuk menyimpan ke MP4 final.`
+        );
+      }
+      await loadDetail(selectedId);
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTrimming(false);
+    }
+  };
+
+  const handleAdjustMasterWindow = async (
+    startSec: number,
+    endSec: number,
+    renderAfter: boolean
+  ) => {
+    if (!selectedId) return;
+    setTrimming(true);
+    setErrorMsg(null);
+    setStatusMsg("Mengambil rentang baru dari footage asli...");
+    try {
+      const res = await apiJson<{ job: JobState }>(
+        `/api/projects/${encodeURIComponent(selectedId)}/adjust-source-window`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            startSec,
+            endSec,
+            renderAfter,
+            brandId: overrideBrandId,
+            exportOptions: exportOpts,
+          }),
+        }
+      );
+      onStartJob(res.job);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTrimming(false);
+    }
+  };
+
+  // Resolve active brand, scene, cameraShot, and caption chunk for LIVE preview overlay
+  const activeBrand =
+    brands.find((b) => b.id === overrideBrandId) ??
+    brands.find((b) => b.id === draftTimeline?.brandId) ??
+    brands[0];
+
+  const activeScene = draftTimeline?.scenes.find(
+    (s) => currentTimeSec >= s.startSec && currentTimeSec < s.endSec
+  );
+  const activeShot = draftTimeline?.cameraShots?.find(
+    (sh) => currentTimeSec >= sh.startSec && currentTimeSec < sh.endSec
+  );
+  const activeCaption = draftTimeline?.captions.find(
+    (c) => currentTimeSec >= c.startSec && currentTimeSec <= c.endSec
+  );
+
+  const isLive =
+    isRangeExtended || (playerMode === "live" && Boolean(detail?.roughCutUrl));
+  const isLiveSplit = isLive && activeScene?.layout === "editorial-split";
+
+  const liveFocusX =
+    activeShot?.focusX ??
+    activeScene?.focusX ??
+    draftTimeline?.source.faceCenterX ??
+    0.5;
+  const liveFocusY =
+    activeShot?.focusY ??
+    activeScene?.focusY ??
+    draftTimeline?.source.faceCenterY ??
+    0.36;
+
+  // Phone frame is 280x498 (~0.259 scale of 1080x1920)
+  const previewPosX = computeLiveObjectPosX(
+    liveFocusX,
+    draftTimeline?.source.sourceAspect ?? "9:16",
+    isLiveSplit ? 252 : 280,
+    isLiveSplit ? 142 : 498
+  );
+
+  const displayFontCss = activeBrand
+    ? `"${activeBrand.typography.displayFont}", system-ui, sans-serif`
+    : "var(--font-sans)";
+  const serifFontCss = activeBrand
+    ? `"${activeBrand.typography.serifFont}", Georgia, serif`
+    : "var(--font-serif)";
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Proyek &amp; Hasil Video</h1>
+          <p className="page-subtitle">
+            Putar hasil render MP4, edit subtitle manual dengan{" "}
+            <strong>Live Preview real-time</strong>, ganti tema Brand Kit, lalu
+            render ulang.
+          </p>
+        </div>
+        <button className="btn" onClick={() => void onRefresh()}>
+          <RefreshCw size={15} />
+          Refresh
+        </button>
+      </div>
+
+      {projects.length === 0 ? (
+        <div className="card" style={{ textAlign: "center", padding: 48 }}>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>Belum ada proyek</div>
+          <div style={{ color: "var(--muted)", fontSize: 13.5, marginTop: 6 }}>
+            Masuk ke menu <strong>Edit Video Baru</strong> untuk memproses video
+            pertama atau jalankan <strong>Tes Demo Offline</strong>.
+          </div>
+        </div>
+      ) : (
+        <div className="projects-layout">
+          {/* Project List */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {projects.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`brand-card ${selectedId === p.id ? "selected" : ""}`}
+                onClick={() => setSelectedId(p.id)}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      fontSize: 13.5,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {p.displayTitle || p.id}
+                  </span>
+                  <span className={`badge ${p.hasFinalMp4 ? "ok" : "warn"}`}>
+                    {p.hasFinalMp4 ? "MP4" : "DRAFT"}
+                  </span>
+                </div>
+                {p.folderId && p.folderId !== p.id && (
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      color: "#ffb895",
+                      opacity: 0.88,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    📁 {p.folderId}
+                    {p.outputFileName ? ` / ${p.outputFileName}` : ""}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                  {p.brandId} • {p.durationSec.toFixed(1)}s • {p.graphicsCount}{" "}
+                  grafis
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Detail Studio */}
+          {detail && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+              <div
+                className="card"
+                style={{
+                  display: "flex",
+                  gap: 24,
+                  alignItems: "flex-start",
+                  flexWrap: "wrap",
+                }}
+              >
+                {/* 9:16 Phone Preview + Mode Switcher */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`preview-pill ${playerMode === "final" ? "active" : ""}`}
+                      disabled={!detail.finalUrl}
+                      onClick={() => setPlayerMode("final")}
+                    >
+                      <Film size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
+                      Final MP4
+                    </button>
+                    <button
+                      type="button"
+                      className={`preview-pill ${playerMode === "live" ? "active" : ""}`}
+                      disabled={!detail.roughCutUrl}
+                      onClick={() => setPlayerMode("live")}
+                      title="Putar video bersih dengan subtitle hasil edit secara real-time"
+                    >
+                      <Eye size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
+                      Live Subtitle
+                    </button>
+                  </div>
+
+                  <div
+                    className="phone-frame"
+                    style={{
+                      position: "relative",
+                      backgroundColor:
+                        isLiveSplit && activeBrand
+                          ? activeBrand.colors.canvasBg
+                          : "#000",
+                    }}
+                  >
+                    {liveVideoSrc && isActive ? (
+                      <>
+                        <video
+                          ref={videoRef}
+                          key={liveVideoSrc}
+                          src={liveVideoSrc}
+                          preload="metadata"
+                          controls
+                          playsInline
+                          onPlay={() => setIsVideoPlaying(true)}
+                          onPause={() => {
+                            setIsVideoPlaying(false);
+                            if (videoRef.current) {
+                              const rawT = videoRef.current.currentTime;
+                              setCurrentTimeSec(
+                                isRangeExtended ? rawT - masterOffset : rawT
+                              );
+                            }
+                          }}
+                          onEnded={() => setIsVideoPlaying(false)}
+                          onSeeked={() => {
+                            if (videoRef.current) {
+                              const rawT = videoRef.current.currentTime;
+                              setCurrentTimeSec(
+                                isRangeExtended ? rawT - masterOffset : rawT
+                              );
+                            }
+                          }}
+                          onLoadedMetadata={() => {
+                            lastSrcRef.current = liveVideoSrc;
+                            if (!videoRef.current) return;
+                            const v = videoRef.current;
+                            if (pendingSeekVideoTimeRef.current !== null) {
+                              const target = Math.max(
+                                0,
+                                Math.min(
+                                  v.duration || Infinity,
+                                  pendingSeekVideoTimeRef.current
+                                )
+                              );
+                              v.currentTime = target;
+                              pendingSeekVideoTimeRef.current = null;
+                              return;
+                            }
+                            if (isRangeExtended) {
+                              const target = Math.max(
+                                0,
+                                Math.min(
+                                  v.duration || Infinity,
+                                  masterOffset + currentTimeSec
+                                )
+                              );
+                              v.currentTime = target;
+                              return;
+                            }
+                            if (
+                              lastSavedTimeRef.current > 0 &&
+                              lastSavedTimeRef.current <
+                                (v.duration || Infinity)
+                            ) {
+                              v.currentTime = lastSavedTimeRef.current;
+                              setCurrentTimeSec(lastSavedTimeRef.current);
+                            }
+                          }}
+                          style={
+                            isLive
+                              ? isLiveSplit
+                                ? {
+                                    position: "absolute",
+                                    left: 14,
+                                    top: 238,
+                                    width: 252,
+                                    height: 142,
+                                    borderRadius: activeBrand
+                                      ? Math.round(
+                                          activeBrand.frameStyle.cornerRadius * 0.55
+                                        )
+                                      : 10,
+                                    objectFit: "cover",
+                                    objectPosition: `${previewPosX}% ${Math.round(liveFocusY * 100)}%`,
+                                  }
+                                : {
+                                    width: "100%",
+                                    height: "100%",
+                                    objectFit: "cover",
+                                    objectPosition: `${previewPosX}% ${Math.round(liveFocusY * 100)}%`,
+                                  }
+                              : undefined
+                          }
+                        />
+
+                        {/* Live Badge + Real-time Subtitle Overlay in Live Mode */}
+                        {isLive && (
+                          <div
+                            style={{
+                              position: "absolute",
+                              top: 10,
+                              right: 10,
+                              padding: "2px 7px",
+                              borderRadius: 99,
+                              background: isRangeExtended
+                                ? "rgba(16, 185, 129, 0.92)"
+                                : isRangeTrimmed
+                                  ? "rgba(234, 88, 12, 0.92)"
+                                  : "rgba(217, 107, 56, 0.9)",
+                              color: "#fff",
+                              fontSize: 9.5,
+                              fontWeight: 800,
+                              letterSpacing: "0.05em",
+                              pointerEvents: "none",
+                            }}
+                          >
+                            {isRangeExtended
+                              ? currentTimeSec < 0 || currentTimeSec > clipDur
+                                ? `PREVIEW +TAMBAH (${Math.floor((masterOffset + currentTimeSec) / 60)}:${String(Math.floor(Math.max(0, masterOffset + currentTimeSec) % 60)).padStart(2, "0")})`
+                                : "LIVE PREVIEW DURASI BARU"
+                              : isRangeTrimmed
+                                ? "PREVIEW POTONG DURASI"
+                                : "LIVE SUBTITLE"}
+                          </div>
+                        )}
+
+                        {isLive && activeCaption && activeBrand && (
+                          <div
+                            style={{
+                              position: "absolute",
+                              left: 18,
+                              right: 18,
+                              ...(isLiveSplit &&
+                              draftTimeline?.source.sourceAspect === "16:9"
+                                ? { top: 392 }
+                                : { bottom: 98 }),
+                              textAlign: "center",
+                              lineHeight: 1.15,
+                              pointerEvents: "none",
+                            }}
+                          >
+                            {activeCaption.words.map((w, idx) => {
+                              const isSpoken = currentTimeSec >= w.startSec - 0.03;
+                              const isSerif = w.style === "serif";
+                              const isAccent = w.style === "accent";
+                              const onCanvas =
+                                isLiveSplit &&
+                                draftTimeline?.source.sourceAspect === "16:9";
+                              const color = onCanvas
+                                ? isAccent
+                                  ? activeBrand.colors.accent
+                                  : activeBrand.colors.textPrimary
+                                : isAccent
+                                  ? activeBrand.colors.captionHighlight
+                                  : activeBrand.colors.captionText;
+                              const basePx = Math.round(
+                                16.5 * activeBrand.typography.captionScale
+                              );
+
+                              return (
+                                <span
+                                  key={`${activeCaption.id}-live-${idx}`}
+                                  style={{
+                                    display: "inline-block",
+                                    marginRight: 4,
+                                    fontFamily: isSerif
+                                      ? serifFontCss
+                                      : displayFontCss,
+                                    fontStyle: isSerif ? "italic" : "normal",
+                                    fontWeight: isSerif
+                                      ? 700
+                                      : isAccent
+                                        ? 900
+                                        : 800,
+                                    fontSize: isSerif
+                                      ? Math.round(basePx * 1.15)
+                                      : isAccent
+                                        ? Math.round(basePx * 1.07)
+                                        : basePx,
+                                    color,
+                                    opacity: isSpoken
+                                      ? 1
+                                      : onCanvas
+                                        ? 0.45
+                                        : 0.72,
+                                    WebkitTextStroke: onCanvas
+                                      ? "0px transparent"
+                                      : "2px rgba(10, 12, 16, 0.92)",
+                                    paintOrder: "stroke fill",
+                                    textShadow: onCanvas
+                                      ? "none"
+                                      : "0 2px 6px rgba(0,0,0,0.8)",
+                                  }}
+                                >
+                                  {w.text}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div
+                        style={{
+                          height: "100%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          padding: 20,
+                          textAlign: "center",
+                          color: "var(--muted)",
+                          fontSize: 13,
+                        }}
+                      >
+                        Draft timeline belum dirender menjadi MP4.
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Controls & QA Stills */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      marginBottom: 14,
+                    }}
+                  >
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>
+                        {detail.displayTitle || detail.id}
+                      </h2>
+                      {detail.folderId && detail.outputFileName && (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: "#ffb895",
+                            marginTop: 2,
+                          }}
+                        >
+                          📁 {detail.folderId}/{detail.outputFileName}
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: "var(--muted)",
+                          marginTop: 3,
+                        }}
+                      >
+                        {draftTimeline
+                          ? `${draftTimeline.durationSec.toFixed(1)}s • ${draftTimeline.scenes.length} scene • ${draftTimeline.graphics.length} motion graphics • ${draftTimeline.captions.length} baris subtitle`
+                          : "Timeline tidak tersedia"}
+                      </div>
+                    </div>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => void handleDelete(detail.id)}
+                    >
+                      <Trash2 size={14} /> Hapus
+                    </button>
+                  </div>
+
+                  {/* Quick Brand Switcher + Re-render */}
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 10,
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      marginBottom: 14,
+                    }}
+                  >
+                    <select
+                      className="select"
+                      style={{ width: 210 }}
+                      value={overrideBrandId}
+                      onChange={(e) => setOverrideBrandId(e.target.value)}
+                    >
+                      {brands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          Tema: {b.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      className="btn btn-primary"
+                      disabled={activeJob?.status === "running"}
+                      onClick={() => void handleRerender()}
+                    >
+                      <RefreshCw size={15} />
+                      Render Ulang ({exportOpts.format.toUpperCase()})
+                    </button>
+
+                    {onOpenInEditor && (
+                      <button
+                        className="btn"
+                        onClick={() => onOpenInEditor(detail.id)}
+                        title="Buka di Timeline Editor multi-track real-time"
+                      >
+                        <Sliders size={15} />
+                        Timeline Editor
+                      </button>
+                    )}
+
+                    <button
+                      className="btn"
+                      onClick={() => void handleOpenFolder()}
+                    >
+                      <FolderOpen size={15} />
+                      Buka Folder Output
+                    </button>
+
+                    <button
+                      className="btn"
+                      onClick={() => void handleOpenStudio()}
+                    >
+                      <ExternalLink size={15} />
+                      Remotion Studio
+                    </button>
+                  </div>
+
+                  {activeJob &&
+                    activeJob.projectId === detail.id &&
+                    activeJob.status === "running" && (
+                      <div style={{ marginBottom: 14 }}>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: "#ffb895",
+                            marginBottom: 5,
+                          }}
+                        >
+                          {activeJob.stage} ({activeJob.progress}%)
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{ width: `${activeJob.progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                  {statusMsg && (
+                    <div
+                      style={{
+                        marginBottom: 12,
+                        padding: "8px 12px",
+                        borderRadius: 8,
+                        background: "var(--success-soft)",
+                        color: "#6ce3b1",
+                        fontSize: 12.5,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <Check size={14} /> {statusMsg}
+                    </div>
+                  )}
+
+                  {errorMsg && (
+                    <div
+                      style={{
+                        marginBottom: 12,
+                        padding: "8px 12px",
+                        borderRadius: 8,
+                        background: "var(--danger-soft)",
+                        color: "#ff9f9f",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  {/* Exported Files Download Bar */}
+                  {detail.exportedFiles && detail.exportedFiles.length > 0 && (
+                    <div style={{ marginBottom: 14 }}>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: "var(--muted)",
+                          marginBottom: 6,
+                        }}
+                      >
+                        FILE HASIL EXPORT
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {detail.exportedFiles.map((ef) => (
+                          <a
+                            key={ef.name}
+                            href={ef.url}
+                            download={`${detail.id}.${ef.format}`}
+                            className="btn btn-sm"
+                            style={{ textDecoration: "none" }}
+                          >
+                            <Download size={13} />
+                            {ef.name} ({ef.sizeMb} MB)
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* QA Keyframe Strip (rendered only while tab is active to save decoded image RAM) */}
+                  {isActive && detail.qaStills.length > 0 && (
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: "var(--muted)",
+                          marginBottom: 8,
+                        }}
+                      >
+                        SAMPLE QA KEYFRAMES (klik untuk perbesar)
+                      </div>
+                      <div className="qa-strip">
+                        {detail.qaStills.map((st) => (
+                          <div
+                            key={st.name}
+                            className="qa-thumb"
+                            onClick={() => setLightboxUrl(st.url)}
+                            title={st.name}
+                          >
+                            <img
+                              src={st.url}
+                              alt={st.name}
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* INLINE LIVE VIDEO TIMELINE & DURATION TRIMMER */}
+              {draftTimeline && (
+                <InlineVideoTimeline
+                  timeline={draftTimeline}
+                  masterSource={detail.masterSource}
+                  currentTimeSec={currentTimeSec}
+                  isPlaying={isVideoPlaying}
+                  busy={trimming || activeJob?.status === "running"}
+                  onSeek={handleSeek}
+                  onTogglePlay={handleTogglePlay}
+                  onPreviewRangeChange={(s, e) => setPreviewRange({ start: s, end: e })}
+                  onUpdateGraphics={handleInlineGraphicsChange}
+                  onApplyTrim={handleApplyInlineTrim}
+                  onAdjustMasterWindow={handleAdjustMasterWindow}
+                />
+              )}
+
+              {/* Tabbed Subtitle Live Editor & Raw Timeline JSON */}
+              <div className="card">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    marginBottom: 14,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${editorTab === "subtitles" ? "btn-primary" : ""}`}
+                      onClick={() => setEditorTab("subtitles")}
+                    >
+                      <Subtitles size={14} /> Editor Subtitle (Live)
+                      {subDirty ? " •" : ""}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${editorTab === "export" ? "btn-primary" : ""}`}
+                      onClick={() => setEditorTab("export")}
+                    >
+                      <Sliders size={14} /> Format &amp; Kualitas Export ({exportOpts.format.toUpperCase()})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${editorTab === "json" ? "btn-primary" : ""}`}
+                      onClick={() => setEditorTab("json")}
+                    >
+                      <Code2 size={14} /> Timeline JSON
+                    </button>
+                  </div>
+
+                  {editorTab === "json" && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => void handleSaveTimelineJson()}
+                    >
+                      <Save size={14} /> Simpan Perubahan EDL
+                    </button>
+                  )}
+                </div>
+
+                {editorTab === "subtitles" && draftTimeline ? (
+                  <SubtitleEditor
+                    captions={draftTimeline.captions}
+                    currentTimeSec={currentTimeSec}
+                    dirty={subDirty}
+                    saving={savingSub}
+                    onChange={handleCaptionsChange}
+                    onSeek={handleSeek}
+                    onSave={() => void handleSaveSubtitles()}
+                  />
+                ) : editorTab === "export" ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                    <ExportSettingsPanel
+                      value={exportOpts}
+                      onChange={setExportOpts}
+                    />
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        paddingTop: 8,
+                        borderTop: "1px solid var(--border)",
+                      }}
+                    >
+                      {detail.canFastExport && (
+                        <button
+                          className="btn btn-primary"
+                          disabled={fastExporting || activeJob?.status === "running"}
+                          onClick={() => void handleFastExport()}
+                          title="Konversi langsung dari hasil render terakhir tanpa re-render Remotion (~3-10 detik)"
+                        >
+                          <Zap size={15} />
+                          {fastExporting
+                            ? "Sedang Mengekspor..."
+                            : `Export Cepat ke ${exportOpts.format.toUpperCase()} (CRF ${exportOpts.crf})`}
+                        </button>
+                      )}
+                      <button
+                        className="btn"
+                        disabled={activeJob?.status === "running"}
+                        onClick={() => void handleRerender()}
+                      >
+                        <RefreshCw size={15} />
+                        Render Penuh Ulang ke {exportOpts.format.toUpperCase()}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <textarea
+                    className="textarea"
+                    rows={16}
+                    value={edlText}
+                    onChange={(e) => setEdlText(e.target.value)}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div className="modal-backdrop" onClick={() => setLightboxUrl(null)}>
+          <img className="modal-img" src={lightboxUrl} alt="QA Frame" />
+        </div>
+      )}
+    </div>
+  );
+};

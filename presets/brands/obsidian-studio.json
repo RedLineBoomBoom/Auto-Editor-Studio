@@ -1,0 +1,41 @@
+{
+  "id": "obsidian-studio",
+  "name": "Obsidian Studio",
+  "creatorHandle": "",
+  "description": "Quiet luxury dark-mode studio aesthetic with matte obsidian surface, hairline borders, and warm champagne gold accent.",
+  "register": "premium",
+  "intensity": "balanced",
+  "surfaceStyle": "hairline-dark",
+  "colors": {
+    "canvasBg": "#0D0E12",
+    "canvasPattern": "rgba(255, 255, 255, 0.04)",
+    "surface": "#16181F",
+    "surfaceBorder": "rgba(255, 255, 255, 0.11)",
+    "textPrimary": "#F4F3EE",
+    "textMuted": "#9CA3AF",
+    "accent": "#D4AF37",
+    "accentSoft": "rgba(212, 175, 55, 0.14)",
+    "accentText": "#0D0E12",
+    "captionText": "#F8F7F4",
+    "captionHighlight": "#E7C96B",
+    "captionStroke": "rgba(8, 9, 12, 0.85)"
+  },
+  "typography": {
+    "displayFont": "Space Grotesk",
+    "serifFont": "Playfair Display",
+    "captionScale": 1.0
+  },
+  "frameStyle": {
+    "cornerRadius": 10,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.46
+  },
+  "audio": {
+    "bgmMood": "corporate",
+    "bgmDuckDb": -21,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 450,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

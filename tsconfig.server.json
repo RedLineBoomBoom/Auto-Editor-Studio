@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": false,
+    "outDir": "./dist/server",
+    "rootDir": "./src",
+    "sourceMap": false,
+    "declaration": false
+  },
+  "include": [
+    "src/server/**/*.ts",
+    "src/pipeline/**/*.ts",
+    "src/schema/**/*.ts",
+    "src/utils/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "projects",
+    "src/ui",
+    "src/remotion"
+  ]
+}

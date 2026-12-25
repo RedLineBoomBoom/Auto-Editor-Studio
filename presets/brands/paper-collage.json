@@ -1,0 +1,44 @@
+{
+  "id": "paper-collage",
+  "name": "Paper Collage Studio",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya kolase kertas taktil 2.5D dengan latar biru denim kertas, bingkai guntingan putih tebal, Polaroid miring, dan efek gerak parallax.",
+  "register": "editorial",
+  "intensity": "balanced",
+  "layoutArchitecture": "paper-collage",
+  "surfaceStyle": "paper-grain",
+  "colors": {
+    "canvasBg": "#1C4978",
+    "canvasPattern": "rgba(255, 255, 255, 0.09)",
+    "surface": "#FAF8F3",
+    "surfaceBorder": "rgba(15, 23, 42, 0.14)",
+    "textPrimary": "#152238",
+    "textMuted": "#4B5D75",
+    "accent": "#E05A3A",
+    "accentSoft": "rgba(224, 90, 58, 0.16)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#FDE047",
+    "captionStroke": "rgba(12, 22, 38, 0.92)"
+  },
+  "typography": {
+    "displayFont": "Plus Jakarta Sans",
+    "serifFont": "Playfair Display",
+    "captionScale": 1.02,
+    "captionTreatment": "ribbon-box"
+  },
+  "frameStyle": {
+    "cornerRadius": 14,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "warm",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 380,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

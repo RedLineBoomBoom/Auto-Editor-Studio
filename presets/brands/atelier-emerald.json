@@ -1,0 +1,44 @@
+{
+  "id": "atelier-emerald",
+  "name": "Atelier Emerald Editorial",
+  "creatorHandle": "",
+  "seriesBadge": "SERI 01",
+  "description": "Template orisinil light-mode bersih dengan grid atelier lembut, warna hijau zamrud tajam, kursor vertikal editorial (|) sebelum kata miring, serta kartu UI dialog & langkah yang jernih.",
+  "register": "editorial",
+  "intensity": "balanced",
+  "layoutArchitecture": "motion-canvas",
+  "surfaceStyle": "atelier-grid",
+  "colors": {
+    "canvasBg": "#EEF4F0",
+    "canvasPattern": "rgba(15, 81, 50, 0.09)",
+    "surface": "#FFFFFF",
+    "surfaceBorder": "rgba(15, 81, 50, 0.14)",
+    "textPrimary": "#102119",
+    "textMuted": "#4B6356",
+    "accent": "#0F6B43",
+    "accentSoft": "rgba(15, 107, 67, 0.12)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#6EE7B7",
+    "captionStroke": "rgba(10, 18, 14, 0.92)"
+  },
+  "typography": {
+    "displayFont": "Plus Jakarta Sans",
+    "serifFont": "Playfair Display",
+    "captionScale": 1.02,
+    "captionTreatment": "editorial-caret"
+  },
+  "frameStyle": {
+    "cornerRadius": 22,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "warm",
+    "bgmDuckDb": -21,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 390,
+    "silenceDb": -36
+  },
+  "glossary": ["strategi", "pelanggan", "closing", "balasan cepat", "AI", "brand"]
+}

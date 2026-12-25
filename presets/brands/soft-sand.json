@@ -1,0 +1,41 @@
+{
+  "id": "soft-sand",
+  "name": "Soft Sand Minimal",
+  "creatorHandle": "",
+  "description": "Calm organic editorial palette with warm stone tones, deep forest-sage accent, and soft modern framing.",
+  "register": "calm",
+  "intensity": "minimal",
+  "surfaceStyle": "soft-card",
+  "colors": {
+    "canvasBg": "#ECEAE2",
+    "canvasPattern": "rgba(31, 41, 35, 0.04)",
+    "surface": "#FAF9F5",
+    "surfaceBorder": "rgba(31, 41, 35, 0.09)",
+    "textPrimary": "#1F2923",
+    "textMuted": "#5C6860",
+    "accent": "#2E6F5E",
+    "accentSoft": "rgba(46, 111, 94, 0.12)",
+    "accentText": "#FAF9F5",
+    "captionText": "#FAF9F5",
+    "captionHighlight": "#99E2C8",
+    "captionStroke": "rgba(18, 26, 22, 0.78)"
+  },
+  "typography": {
+    "displayFont": "DM Sans",
+    "serifFont": "Lora",
+    "captionScale": 1.0
+  },
+  "frameStyle": {
+    "cornerRadius": 22,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.46
+  },
+  "audio": {
+    "bgmMood": "calm",
+    "bgmDuckDb": -22,
+    "sfxGainDb": -11,
+    "silenceThresholdMs": 480,
+    "silenceDb": -37
+  },
+  "glossary": []
+}

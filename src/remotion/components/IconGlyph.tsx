@@ -1,0 +1,115 @@
+import React from "react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Cpu,
+  DollarSign,
+  Eye,
+  FileText,
+  Flame,
+  Globe,
+  HeartPulse,
+  Key,
+  Laptop,
+  Layers,
+  Lightbulb,
+  LineChart,
+  Lock,
+  MessageSquare,
+  Mic,
+  PieChart,
+  Repeat,
+  Rocket,
+  Scale,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  User,
+  Users,
+  Wallet,
+  Wrench,
+  Zap,
+  type LucideProps,
+} from "lucide-react";
+
+const ICON_REGISTRY: Record<string, React.ComponentType<LucideProps>> = {
+  Activity,
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Cpu,
+  DollarSign,
+  Eye,
+  FileText,
+  Flame,
+  Globe,
+  HeartPulse,
+  Key,
+  Laptop,
+  Layers,
+  Lightbulb,
+  LineChart,
+  Lock,
+  MessageSquare,
+  Mic,
+  PieChart,
+  Repeat,
+  Rocket,
+  Scale,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  User,
+  Users,
+  Wallet,
+  Wrench,
+  Zap,
+};
+
+export const AVAILABLE_ICON_NAMES = Object.keys(ICON_REGISTRY);
+
+export const IconGlyph: React.FC<{
+  name?: string;
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+}> = ({ name, size = 28, color = "currentColor", strokeWidth = 1.9 }) => {
+  const key = (name ?? "").trim();
+  const normalized = Object.keys(ICON_REGISTRY).find(
+    (k) => k.toLowerCase() === key.toLowerCase()
+  );
+  const Comp = normalized ? ICON_REGISTRY[normalized] : Sparkles;
+  return <Comp size={size} color={color} strokeWidth={strokeWidth} />;
+};

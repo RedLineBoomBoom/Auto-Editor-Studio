@@ -1,0 +1,44 @@
+{
+  "id": "data-ledger",
+  "name": "Ledger Data Studio",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya edukasi finansial & kerangka berpikir dengan deretan 3 kartu ikon pemicu, meteran bar tersegmentasi, kartu pilihan toggle bercentang, serta visualisasi kalkulasi layar penuh.",
+  "register": "technical",
+  "intensity": "dynamic",
+  "layoutArchitecture": "data-cards",
+  "surfaceStyle": "swiss-grid",
+  "colors": {
+    "canvasBg": "#F6F8F7",
+    "canvasPattern": "rgba(15, 76, 92, 0.08)",
+    "surface": "#FFFFFF",
+    "surfaceBorder": "rgba(15, 76, 92, 0.15)",
+    "textPrimary": "#0F1D22",
+    "textMuted": "#4F646B",
+    "accent": "#0F4C5C",
+    "accentSoft": "rgba(15, 76, 92, 0.12)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#0F4C5C",
+    "captionStroke": "rgba(255, 255, 255, 0.96)"
+  },
+  "typography": {
+    "displayFont": "DM Sans",
+    "serifFont": "Lora",
+    "captionScale": 1.0,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 16,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.56
+  },
+  "audio": {
+    "bgmMood": "warm",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 380,
+    "silenceDb": -36
+  },
+  "glossary": []
+}
