@@ -1,0 +1,66 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: false
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare versioned installer asset
+        env:
+          TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p release-assets
+          cp setup/Auto-Editor-Studio-Setup.exe "release-assets/Auto-Editor-Studio-${TAG_NAME}-Setup.exe"
+          cp setup/Auto-Editor-Studio-Setup.exe "release-assets/Auto-Editor-Studio-Setup.exe"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          cat << 'EOF' > release_notes.md
+          ## Auto Editor Studio ${TAG_NAME}
+
+          **100% AI-Agent-Automated Native Windows Desktop Video Editor** for editorial talking-head Reels, Shorts, and TikTok videos.
+
+          ### Highlights
+          - **Native Windows Desktop App (~95 MB idle RAM)** built on C# WinForms + Edge WebView2 + Remotion 1080×1920 30fps + FFmpeg `-14 LUFS` mastering.
+          - **Local Footage & Direct YouTube URL Ingestion** (with auto-managed `yt-dlp` and optional fast section downloads).
+          - **Smart Multi-Clip Highlight Slicing** (1–10 videos from 1 recording saved cleanly into 1 project folder with titled filenames).
+          - **11 Original Brand Kits & 7 Editorial Visual Architectures** (`Editorial Split`, `Motion Canvas`, `Dark Spotlight Noir`, `Paper Collage`, `Sketch Board`, `Dome Arch Infographic`, `Data Cards & Visual Math`).
+          - **Static Template + Generative Style Engine** with **3-Mode Anti-Clone Batch Diversity**.
+          - **Mandatory 3-Second Opening Title Hook**, proofread mixed-typography subtitles, and automatic 16:9 per-shot face centering.
+          - **Inline Live Duration Trimmer & Extend/Shift Wings** with real-time master video preview + **1:1 NLE Timeline Editor** with text/image watermark support.
+
+          ### Quick Install (Windows 10 / 11 x64)
+          1. Download **`Auto-Editor-Studio-Setup.exe`** below.
+          2. Run the setup wizard — it automatically checks/installs **Node.js LTS** and **FFmpeg**, downloads the clean app files, builds the Studio UI, creates Desktop & Start Menu shortcuts, and launches **Auto Editor Studio**.
+          3. Open **Aset & Pengaturan** in the app and enter your own **Gemini API Key** and **Groq API Key** (or click **Tes Demo Offline** to test immediately without API keys).
+          EOF
+          sed -i "s/\${TAG_NAME}/${TAG_NAME}/g" release_notes.md
+
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" release-assets/* --clobber
+            gh release edit "${TAG_NAME}" --title "Auto Editor Studio ${TAG_NAME}" --notes-file release_notes.md
+          else
+            gh release create "${TAG_NAME}" release-assets/* \
+              --title "Auto Editor Studio ${TAG_NAME}" \
+              --notes-file release_notes.md \
+              --latest
+          fi

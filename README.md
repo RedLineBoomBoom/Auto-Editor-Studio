@@ -61,8 +61,9 @@ Built as a lightweight **native Windows desktop application** (C# WinForms + Mic
 
 ### Option 1: One-Click Windows Setup Wizard (Recommended)
 
-1. Download **`Auto-Editor-Studio-Setup.exe`** directly:
-   - [**Download Auto-Editor-Studio-Setup.exe (v0.1.0)**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/raw/main/setup/Auto-Editor-Studio-Setup.exe)
+1. Download **`Auto-Editor-Studio-Setup.exe`** from GitHub Releases:
+   - [**Download Auto-Editor-Studio-Setup.exe (Latest Release — v0.1.0)**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases/latest/download/Auto-Editor-Studio-Setup.exe)
+   - Or browse all release files on the [**Releases Page**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases).
 2. Double-click **`Auto-Editor-Studio-Setup.exe`** and click **Install**.
 3. The installer will automatically:
    - Check and install **Node.js LTS** and **FFmpeg** (via `winget`) if they are not yet installed on your PC.
