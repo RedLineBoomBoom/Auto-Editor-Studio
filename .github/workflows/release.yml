@@ -55,7 +55,7 @@ jobs:
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
             gh release delete-asset "${TAG_NAME}" "Auto-Editor-Studio-${TAG_NAME}-Setup.exe" --yes 2>/dev/null || true
             gh release upload "${TAG_NAME}" release-assets/* --clobber
-            gh release edit "${TAG_NAME}" --title "Auto Editor Studio ${TAG_NAME}" --notes-file release_notes.md
+            gh release edit "${TAG_NAME}" --title "Auto Editor Studio ${TAG_NAME}" --notes-file release_notes.md --draft=false --latest
           else
             gh release create "${TAG_NAME}" release-assets/* \
               --title "Auto Editor Studio ${TAG_NAME}" \
