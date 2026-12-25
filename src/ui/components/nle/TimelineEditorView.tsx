@@ -727,9 +727,12 @@ export const TimelineEditorView: React.FC<{
       if (!drag || !timeline) return;
 
       if (drag.mode === "scrub") {
-        const scrollLeft = timelineScrollRef.current?.scrollLeft ?? 0;
-        const relX = e.clientX - drag.trackRectLeft + scrollLeft;
-        seekTo(relX / pxPerSec);
+        if (!lanesRef.current) return;
+        const rect = lanesRef.current.getBoundingClientRect();
+        const relX = e.clientX - rect.left;
+        const targetSec = Math.max(0, Math.min(timeline.durationSec, relX / pxPerSec));
+        seekTo(targetSec);
+        setDragReadout(`Playhead ${fmtTimecode(targetSec)}`);
         return;
       }
 
@@ -1010,11 +1013,15 @@ export const TimelineEditorView: React.FC<{
   };
 
   const startScrub = (e: React.PointerEvent) => {
-    if (!lanesRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!lanesRef.current || !timeline) return;
     const rect = lanesRef.current.getBoundingClientRect();
-    const scrollLeft = timelineScrollRef.current?.scrollLeft ?? 0;
-    const relX = e.clientX - rect.left + scrollLeft;
-    seekTo(relX / pxPerSec);
+    // lanesRef is inside .nle-tracks-scroll, so rect.left ALREADY reflects -scrollLeft!
+    const relX = e.clientX - rect.left;
+    const targetSec = Math.max(0, Math.min(timeline.durationSec, relX / pxPerSec));
+    seekTo(targetSec);
+    setDragReadout(`Playhead ${fmtTimecode(targetSec)}`);
     dragRef.current = { mode: "scrub", trackRectLeft: rect.left };
   };
 

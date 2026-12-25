@@ -1136,13 +1136,14 @@ textarea {
 .nle-playhead-head {
   position: absolute;
   top: 0;
-  left: -7px;
-  width: 16px;
-  height: 16px;
+  left: -8px;
+  width: 18px;
+  height: 22px;
   background: #ff5454;
-  border-radius: 3px 3px 7px 7px;
+  border-radius: 3px 3px 8px 8px;
   cursor: ew-resize;
   pointer-events: auto;
+  touch-action: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
 }
 
