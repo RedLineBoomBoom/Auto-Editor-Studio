@@ -274,6 +274,7 @@ export const TimelineEDLSchema = z.object({
   scenes: z.array(SceneSegmentSchema).min(1),
   cameraShots: z.array(CameraShotSchema).default([]),
   captions: z.array(CaptionChunkSchema).default([]),
+  captionOffsetY: z.number().min(-600).max(400).optional(),
   graphics: z.array(GraphicOverlaySchema).default([]),
   sfxEvents: z.array(SfxEventSchema).default([]),
   watermark: WatermarkConfigSchema.optional(),

@@ -36,7 +36,7 @@ $Shortcut = $WshShell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("D
 $Shortcut.TargetPath = Join-Path $RootDir "Auto Editor Studio.exe"
 $Shortcut.WorkingDirectory = $RootDir
 $Shortcut.IconLocation = Join-Path $RootDir "assets\app-icon.ico"
-$Shortcut.Description = "Auto Editor Studio v0.1.0"
+$Shortcut.Description = "Auto Editor Studio v0.2.0"
 $Shortcut.Save()
 
 Write-Host "`nInstallation complete! Launching Auto Editor Studio..." -ForegroundColor Green

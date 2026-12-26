@@ -185,7 +185,7 @@ const upload = multer({
 // HEALTH & SETTINGS
 // =========================================================================
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, version: "0.1.0" });
+  res.json({ ok: true, version: "0.2.0" });
 });
 
 app.get("/api/settings", (_req, res) => {
@@ -361,7 +361,7 @@ function buildProjectSummary(
   let graphicsCount = 0;
   let title: string | undefined;
   let outputFileName: string | undefined;
-  let updatedAt = fs.statSync(dataDir).mtime.toISOString();
+  let updatedMs = fs.statSync(dataDir).mtimeMs;
   let parsed: Record<string, unknown> | null = null;
 
   if (fs.existsSync(timelinePath)) {
@@ -377,7 +377,7 @@ function buildProjectSummary(
       if (typeof parsed?.outputFileName === "string" && parsed.outputFileName.trim()) {
         outputFileName = parsed.outputFileName.trim();
       }
-      updatedAt = fs.statSync(timelinePath).mtime.toISOString();
+      updatedMs = fs.statSync(timelinePath).mtimeMs;
     } catch {
       // ignore broken draft
     }
@@ -387,6 +387,11 @@ function buildProjectSummary(
     parsed as { outputFileName?: string } | null
   );
   const previewMp4 = findProjectPreviewMp4(outputDir, stem);
+  if (previewMp4) {
+    const mp4Mtime = fs.statSync(previewMp4.fullPath).mtimeMs;
+    if (mp4Mtime > updatedMs) updatedMs = mp4Mtime;
+  }
+  const updatedAt = new Date(updatedMs).toISOString();
 
   const qaStills = fs.existsSync(qaDir)
     ? fs
@@ -398,6 +403,11 @@ function buildProjectSummary(
             `/api/projects/${encodeURIComponent(logicalId)}/media/qa/${encodeURIComponent(f)}`
         )
     : [];
+
+  const folderStat = fs.statSync(outputDir);
+  const createdAt = new Date(
+    folderStat.birthtimeMs > 0 ? folderStat.birthtimeMs : folderStat.ctimeMs
+  ).toISOString();
 
   return {
     id: logicalId,
@@ -414,6 +424,7 @@ function buildProjectSummary(
       ? `/api/projects/${encodeURIComponent(logicalId)}/media/${encodeURIComponent(previewMp4.name)}?t=${fs.statSync(previewMp4.fullPath).mtimeMs}`
       : null,
     qaStills,
+    createdAt,
     updatedAt,
   };
 }
@@ -458,7 +469,16 @@ app.get("/api/projects", (_req, res) => {
     }
   }
 
-  projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // Stable sort: newest project folder on top (by creation time, NEVER reshuffled on re-render!),
+  // and within the same multi-clip folder keep clips in crisp sequential order (clip-1 .. clip-N).
+  projects.sort((a, b) => {
+    if (a.folderId !== b.folderId) {
+      const cmp = b.createdAt.localeCompare(a.createdAt);
+      if (cmp !== 0) return cmp;
+      return b.folderId.localeCompare(a.folderId);
+    }
+    return a.id.localeCompare(b.id, undefined, { numeric: true });
+  });
   res.json({ projects });
 });
 
@@ -589,8 +609,10 @@ app.get("/api/projects/:id", async (req, res) => {
             knownWindow: true,
             masterVideoUrl,
           };
-          // Cache discovered sourceWindow back into timeline.json so subsequent loads are instant!
+          // Cache discovered sourceWindow back into timeline.json WITHOUT bumping mtime
+          // so simply viewing an older project never changes newest-first sort order!
           if (timeline && fs.existsSync(timelinePath)) {
+            const prevStat = fs.statSync(timelinePath);
             timeline.sourceWindow = {
               startSec: located.startSec,
               endSec: located.endSec,
@@ -598,6 +620,7 @@ app.get("/api/projects/:id", async (req, res) => {
               masterVideoPath: masterFile,
             };
             fs.writeFileSync(timelinePath, JSON.stringify(timeline, null, 2));
+            fs.utimesSync(timelinePath, prevStat.atime, prevStat.mtime);
           }
         } else {
           const { probeMedia } = await import("../utils/ffmpeg.js");

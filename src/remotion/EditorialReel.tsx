@@ -123,6 +123,7 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
         {/* Bold Safe-Zone Mixed Typography Captions */}
         <MixedTypographyCaptions
           captions={timeline.captions}
+          captionOffsetY={timeline.captionOffsetY ?? 0}
           splitMorph={splitMorph}
           sourceAspect={timeline.source.sourceAspect}
           brand={brand}

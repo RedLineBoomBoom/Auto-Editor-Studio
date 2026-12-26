@@ -32,6 +32,7 @@ export interface LiveCompositionMonitorProps {
   playbackRate: number;
   muted: boolean;
   isActive: boolean;
+  previewHeightPx?: number;
   playerRef: React.RefObject<PlayerRef | null>;
   initialFrame: number;
   onFrameUpdate: (frame: number) => void;
@@ -50,6 +51,7 @@ export const LiveCompositionMonitor: React.FC<LiveCompositionMonitorProps> = ({
   playbackRate,
   muted,
   isActive,
+  previewHeightPx = 490,
   playerRef,
   initialFrame,
   onFrameUpdate,
@@ -152,11 +154,16 @@ export const LiveCompositionMonitor: React.FC<LiveCompositionMonitorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, projectId]);
 
+  const compW = timeline.width || 1080;
+  const compH = timeline.height || 1920;
+  const monitorHeight = Math.max(300, Math.min(920, Math.round(previewHeightPx)));
+  const monitorWidth = Math.round(monitorHeight * (compW / compH));
+
   return (
     <div
       style={{
-        width: 276,
-        height: 490,
+        width: monitorWidth,
+        height: monitorHeight,
         borderRadius: 18,
         overflow: "hidden",
         position: "relative",

@@ -10,11 +10,11 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Auto Editor Studio Setup")]
-[assembly: AssemblyDescription("Installer for Auto Editor Studio v0.1.0")]
+[assembly: AssemblyDescription("Installer for Auto Editor Studio v0.2.0")]
 [assembly: AssemblyCompany("RedLineBoomBoom")]
 [assembly: AssemblyProduct("Auto Editor Studio Setup")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 namespace AutoEditorSetup
 {
@@ -37,7 +37,7 @@ namespace AutoEditorSetup
         private const string RepoZipUrl =
             "https://github.com/RedLineBoomBoom/Auto-Editor-Studio/archive/refs/heads/main.zip";
         private const string AppName = "Auto Editor Studio";
-        private const string AppVersion = "v0.1.0";
+        private const string AppVersion = "v0.2.0";
 
         private readonly TextBox _dirBox;
         private readonly Button _browseBtn;
@@ -376,7 +376,7 @@ namespace AutoEditorSetup
                 "$s.TargetPath = '{1}'; " +
                 "$s.WorkingDirectory = '{2}'; " +
                 "$s.IconLocation = '{3}'; " +
-                "$s.Description = 'Auto Editor Studio v0.1.0'; " +
+                "$s.Description = 'Auto Editor Studio v0.2.0'; " +
                 "$s.Save();",
                 shortcutPath.Replace("'", "''"),
                 targetExe.Replace("'", "''"),
@@ -452,7 +452,7 @@ namespace AutoEditorSetup
                 AppendLog("[3/6] Downloading package from GitHub...");
                 using (var wc = new WebClient())
                 {
-                    wc.Headers.Add("User-Agent", "AutoEditorStudioSetup/0.1.0");
+                    wc.Headers.Add("User-Agent", "AutoEditorStudioSetup/0.2.0");
                     wc.DownloadProgressChanged += (s, ev) =>
                     {
                         int p = 36 + (int)(ev.ProgressPercentage * 0.16);

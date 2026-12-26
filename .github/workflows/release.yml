@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (e.g. v0.2.0)"
         required: false
-        default: "v0.1.0"
+        default: "v0.2.0"
 
 permissions:
   contents: write
@@ -36,14 +36,13 @@ jobs:
 
           **100% AI-Agent-Automated Native Windows Desktop Video Editor** for editorial talking-head Reels, Shorts, and TikTok videos.
 
-          ### Highlights
-          - **Native Windows Desktop App (~95 MB idle RAM)** built on C# WinForms + Edge WebView2 + Remotion 1080×1920 30fps + FFmpeg `-14 LUFS` mastering.
-          - **Local Footage & Direct YouTube URL Ingestion** (with auto-managed `yt-dlp` and optional fast section downloads).
-          - **Smart Multi-Clip Highlight Slicing** (1–10 videos from 1 recording saved cleanly into 1 project folder with titled filenames).
-          - **11 Original Brand Kits & 7 Editorial Visual Architectures** (`Editorial Split`, `Motion Canvas`, `Dark Spotlight Noir`, `Paper Collage`, `Sketch Board`, `Dome Arch Infographic`, `Data Cards & Visual Math`).
-          - **Static Template + Generative Style Engine** with **3-Mode Anti-Clone Batch Diversity**.
-          - **Mandatory 3-Second Opening Title Hook**, proofread mixed-typography subtitles, and automatic 16:9 per-shot face centering.
-          - **Inline Live Duration Trimmer & Extend/Shift Wings** with real-time master video preview + **1:1 NLE Timeline Editor** with text/image watermark support.
+          ### What's New in ${TAG_NAME}
+          - **Drag & Drop Subtitle Editing:** Drag word pills within or across subtitle lines (with automatic timing redistribution), reorder subtitle rows via grip handles, and drag the **Live Subtitle** vertical position directly on the 9:16 preview (`captionOffsetY`, synced 1:1 with Timeline Editor & Final MP4).
+          - **Resizable Video Preview in Timeline Editor:** Drag the horizontal splitter bar below the 9:16 monitor to enlarge/shrink preview height (`320px–880px`, saved across sessions; double-click to reset).
+          - **Collapsible Multi-Video Project Folders:** Multi-clip projects now collapse into compact folder dropdowns (`N Video`) in the sidebar.
+          - **Stable Newest-First Project Sorting:** Projects stay ordered by creation time with clips locked `01 → 0N` — editing or re-rendering no longer reshuffles the list.
+          - **Fullscreen 9:16 Playback Fix:** Fixed vertical video fullscreen scaling (`object-fit: contain`) so top graphics and bottom subtitles are never cropped on 16:9 monitors.
+          - **Navigation & Scrubbing Fixes:** Fixed project switching lock bug in **Projects & Results** and **Timeline Editor**, plus accurate horizontal-scroll playhead scrubbing.
 
           ### Quick Install (Windows 10 / 11 x64)
           1. Download **`Auto-Editor-Studio-Setup.exe`** below.

@@ -167,7 +167,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-title">Auto Editor</div>
-            <div className="brand-sub">AI Studio • v0.1.0</div>
+            <div className="brand-sub">AI Studio • v0.2.0</div>
           </div>
         </div>
 

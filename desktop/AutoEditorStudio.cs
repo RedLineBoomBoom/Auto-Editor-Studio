@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Auto Editor")]
 [assembly: AssemblyProduct("Auto Editor Studio")]
 [assembly: AssemblyCopyright("Auto Editor Studio")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 namespace AutoEditorStudio
 {

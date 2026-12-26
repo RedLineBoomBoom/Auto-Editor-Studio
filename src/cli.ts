@@ -48,7 +48,7 @@ program
   .description(
     "Internal AI Agent Video Editor — editorial talking-head Reels/Shorts/TikTok"
   )
-  .version("0.1.0");
+  .version("0.2.0");
 
 function resolveProjectPaths(projectId: string) {
   const projectDir = ensureDir(path.join(PROJECTS_DIR, projectId));

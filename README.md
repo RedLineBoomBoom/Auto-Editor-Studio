@@ -2,17 +2,37 @@
 
 <img src="assets/app-icon.png" alt="Auto Editor Studio" width="84" />
 
-# Auto Editor Studio `v0.1.0`
+# Auto Editor Studio `v0.2.0`
 
 **100% AI-Agent-Automated Native Windows Desktop Video Editor for Editorial Short-Form Content**
 
 Turn raw talking-head footage — or any YouTube link — into polished, high-retention 9:16 Reels, Shorts, and TikTok videos with automated highlight extraction, editorial motion graphics, word-level mixed typography subtitles, micro-SFX mastering, and a real-time NLE Timeline Editor.
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-e67e45.svg)](#)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#windows-installer-recommended)
+[![Version](https://img.shields.io/badge/version-v0.2.0-e67e45.svg)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#download--install-windows-10--11)
 [![License](https://img.shields.io/badge/license-MIT-6ce3b1.svg)](LICENSE)
 
 </div>
+
+---
+
+## What's New in `v0.2.0`
+
+- **Drag & Drop Subtitle Editing (Words, Rows & On-Screen Y-Position):**
+  - Drag word pills inside **Editor Subtitle (Live)** to reorder words within a line or move words seamlessly across neighboring subtitle lines (with automatic monotonic timing redistribution).
+  - Drag entire subtitle rows via the grip handle (`⋮⋮`) to reorganize lines cleanly.
+  - Drag the **Live Subtitle** overlay directly up or down inside the **9:16 Preview** (`captionOffsetY`) — synced 1:1 with the Timeline Editor and Final MP4 render (double-click to reset).
+- **Resizable Video Preview in Timeline Editor:**
+  - Drag the new horizontal splitter bar below the 9:16 preview monitor to enlarge or shrink the video preview smoothly (`320px` – `880px`, persisted automatically across sessions; double-click to reset).
+- **Collapsible Multi-Video Project Folders:**
+  - Multi-clip batch projects now group cleanly into compact **collapsible folder dropdowns** (`N Video`) in the **Projects & Results** sidebar to save vertical space.
+- **Stable Newest-First Project Sorting:**
+  - Projects are permanently ordered newest-first by creation time (`createdAt`), with multi-clip items sequentially locked (`01` → `0N`) so viewing, editing subtitles, or re-rendering never reshuffles the sidebar list.
+- **Fullscreen 9:16 Video Playback Fix:**
+  - Fixed `<video>` fullscreen styling (`object-fit: contain`) so 9:16 vertical videos display completely from top to bottom on 16:9 monitors without cropping motion graphics or subtitles.
+- **Navigation & Timeline Scrubbing Fixes:**
+  - Fixed a project-selection lock bug that prevented switching to other projects in **Projects & Results** and **Timeline Editor** after navigating from another tab.
+  - Fixed Timeline Editor playhead scrubbing coordinate drift (`scrollLeft` double-offset) when scrolled horizontally and enlarged the red playhead grab handle.
 
 ---
 
@@ -62,7 +82,7 @@ Built as a lightweight **native Windows desktop application** (C# WinForms + Mic
 ### Option 1: One-Click Windows Setup Wizard (Recommended)
 
 1. Download **`Auto-Editor-Studio-Setup.exe`** from GitHub Releases:
-   - [**Download Auto-Editor-Studio-Setup.exe (Latest Release — v0.1.0)**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases/latest/download/Auto-Editor-Studio-Setup.exe)
+   - [**Download Auto-Editor-Studio-Setup.exe (Latest Release — v0.2.0)**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases/latest/download/Auto-Editor-Studio-Setup.exe)
    - Or browse all release files on the [**Releases Page**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases).
 2. Double-click **`Auto-Editor-Studio-Setup.exe`** and click **Install**.
 3. The installer will automatically:

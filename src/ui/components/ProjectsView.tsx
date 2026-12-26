@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Download,
   ExternalLink,
@@ -87,6 +89,8 @@ export const ProjectsView: React.FC<{
   const [subDirty, setSubDirty] = useState(false);
   const [savingSub, setSavingSub] = useState(false);
   const [trimming, setTrimming] = useState(false);
+  const [draggingCaptionY, setDraggingCaptionY] = useState(false);
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [previewRange, setPreviewRange] = useState<{ start: number; end: number }>({
     start: 0,
     end: 0,
@@ -96,10 +100,46 @@ export const ProjectsView: React.FC<{
   const pendingSeekVideoTimeRef = useRef<number | null>(null);
   const lastSrcRef = useRef<string | null>(null);
 
+  // Group projects by folderId while preserving newest-first server order
+  const projectGroups = useMemo(() => {
+    const map = new Map<string, { folderId: string; items: ProjectSummary[] }>();
+    for (const p of projects) {
+      const key = p.folderId || p.id;
+      const existing = map.get(key);
+      if (existing) {
+        existing.items.push(p);
+      } else {
+        map.set(key, { folderId: key, items: [p] });
+      }
+    }
+    return Array.from(map.values());
+  }, [projects]);
+
+  // Auto-expand the folder of an explicitly navigated project (e.g. from Edit Video Baru)
+  useEffect(() => {
+    if (!initialSelectedId) return;
+    const found = projects.find((p) => p.id === initialSelectedId);
+    if (found?.folderId) {
+      setExpandedFolders((prev) => ({ ...prev, [found.folderId!]: true }));
+    }
+  }, [initialSelectedId, projects]);
+
+  const toggleFolder = (folderId: string) => {
+    setExpandedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
+  };
+
+  // Sync when navigated explicitly from another tab (e.g. "Buka Proyek")
   useEffect(() => {
     if (initialSelectedId) setSelectedId(initialSelectedId);
-    else if (!selectedId && projects.length > 0) setSelectedId(projects[0].id);
-  }, [initialSelectedId, projects, selectedId]);
+  }, [initialSelectedId]);
+
+  // Fallback to first project only when nothing is selected or the selected one was deleted
+  useEffect(() => {
+    if (projects.length === 0) return;
+    if (!selectedId || !projects.some((p) => p.id === selectedId)) {
+      setSelectedId(projects[0].id);
+    }
+  }, [projects, selectedId]);
 
   const loadDetail = async (id: string) => {
     try {
@@ -276,6 +316,39 @@ export const ProjectsView: React.FC<{
     if (playerMode !== "live" && detail?.roughCutUrl) {
       setPlayerMode("live");
     }
+  };
+
+  const handleStartCaptionYDrag = (e: React.PointerEvent) => {
+    if (!draftTimeline) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDraggingCaptionY(true);
+    const startY = e.clientY;
+    const origOffsetY = draftTimeline.captionOffsetY ?? 0;
+    const scaleTo1920 = 1920 / 498;
+
+    const onMove = (ev: PointerEvent) => {
+      const nextOffset = Math.max(
+        -600,
+        Math.min(400, Math.round(origOffsetY + (ev.clientY - startY) * scaleTo1920))
+      );
+      setDraftTimeline((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, captionOffsetY: nextOffset };
+        setEdlText(JSON.stringify(updated, null, 2));
+        return updated;
+      });
+      setSubDirty(true);
+    };
+
+    const onUp = () => {
+      setDraggingCaptionY(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   };
 
   const handleSaveSubtitles = async () => {
@@ -599,58 +672,225 @@ export const ProjectsView: React.FC<{
         </div>
       ) : (
         <div className="projects-layout">
-          {/* Project List */}
+          {/* Project List (multi-video folders rendered as compact collapsible dropdowns!) */}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {projects.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`brand-card ${selectedId === p.id ? "selected" : ""}`}
-                onClick={() => setSelectedId(p.id)}
-              >
+            {projectGroups.map((group) => {
+              if (group.items.length === 1) {
+                const p = group.items[0];
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`brand-card ${selectedId === p.id ? "selected" : ""}`}
+                    onClick={() => {
+                      setStatusMsg(null);
+                      setErrorMsg(null);
+                      setSelectedId(p.id);
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          fontSize: 13.5,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {p.displayTitle || p.id}
+                      </span>
+                      <span className={`badge ${p.hasFinalMp4 ? "ok" : "warn"}`}>
+                        {p.hasFinalMp4 ? "MP4" : "DRAFT"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                      {p.brandId} • {p.durationSec.toFixed(1)}s • {p.graphicsCount}{" "}
+                      grafis
+                    </div>
+                  </button>
+                );
+              }
+
+              const hasSelectedChild = group.items.some((it) => it.id === selectedId);
+              const isOpen = Boolean(expandedFolders[group.folderId]);
+              const readyCount = group.items.filter((it) => it.hasFinalMp4).length;
+
+              return (
                 <div
+                  key={group.folderId}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
+                    borderRadius: 12,
+                    border: `1px solid ${hasSelectedChild ? "var(--accent)" : "var(--border)"}`,
+                    background: hasSelectedChild
+                      ? "rgba(217, 107, 56, 0.06)"
+                      : "var(--panel)",
+                    overflow: "hidden",
                   }}
                 >
-                  <span
+                  {/* Collapsible Folder Dropdown Header */}
+                  <button
+                    type="button"
+                    onClick={() => toggleFolder(group.folderId)}
                     style={{
-                      fontWeight: 700,
-                      fontSize: 13.5,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
+                      width: "100%",
+                      padding: "11px 12px",
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4,
                     }}
                   >
-                    {p.displayTitle || p.id}
-                  </span>
-                  <span className={`badge ${p.hasFinalMp4 ? "ok" : "warn"}`}>
-                    {p.hasFinalMp4 ? "MP4" : "DRAFT"}
-                  </span>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        {isOpen ? (
+                          <ChevronDown size={14} color="#ffb895" style={{ flexShrink: 0 }} />
+                        ) : (
+                          <ChevronRight size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
+                        )}
+                        <FolderOpen size={13} color="#ffb895" style={{ flexShrink: 0 }} />
+                        <span
+                          style={{
+                            fontWeight: 800,
+                            fontSize: 13,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={group.folderId}
+                        >
+                          {group.folderId}
+                        </span>
+                      </div>
+                      <span className="badge ok" style={{ flexShrink: 0 }}>
+                        {group.items.length} Video
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: "var(--muted)",
+                        paddingLeft: 20,
+                      }}
+                    >
+                      {readyCount}/{group.items.length} siap MP4 • klik untuk{" "}
+                      {isOpen ? "tutup" : "lihat daftar"}
+                    </div>
+                  </button>
+
+                  {/* Compact Child Video Items inside Dropdown */}
+                  {isOpen && (
+                    <div
+                      style={{
+                        borderTop: "1px solid var(--border)",
+                        padding: "6px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 4,
+                        background: "rgba(0, 0, 0, 0.22)",
+                      }}
+                    >
+                      {group.items.map((p, idx) => {
+                        const active = selectedId === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setStatusMsg(null);
+                              setErrorMsg(null);
+                              setSelectedId(p.id);
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "7px 9px",
+                              borderRadius: 8,
+                              border: `1px solid ${active ? "var(--accent)" : "transparent"}`,
+                              background: active
+                                ? "rgba(217, 107, 56, 0.16)"
+                                : "rgba(255, 255, 255, 0.02)",
+                              color: "var(--text)",
+                              cursor: "pointer",
+                              textAlign: "left",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 2,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 6,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontWeight: active ? 800 : 600,
+                                  fontSize: 12.2,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                  flex: 1,
+                                }}
+                                title={p.displayTitle || p.id}
+                              >
+                                <span style={{ color: "#ffb895", marginRight: 5 }}>
+                                  {String(idx + 1).padStart(2, "0")}
+                                </span>
+                                {p.displayTitle || p.id}
+                              </span>
+                              <span
+                                className={`badge ${p.hasFinalMp4 ? "ok" : "warn"}`}
+                                style={{ fontSize: 9.5, padding: "1px 5px" }}
+                              >
+                                {p.hasFinalMp4 ? "MP4" : "DRAFT"}
+                              </span>
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 10.5,
+                                color: "var(--muted)",
+                                paddingLeft: 19,
+                              }}
+                            >
+                              {p.durationSec.toFixed(1)}s • {p.graphicsCount} grafis •{" "}
+                              {p.brandId}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                {p.folderId && p.folderId !== p.id && (
-                  <div
-                    style={{
-                      fontSize: 10.5,
-                      color: "#ffb895",
-                      opacity: 0.88,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    📁 {p.folderId}
-                    {p.outputFileName ? ` / ${p.outputFileName}` : ""}
-                  </div>
-                )}
-                <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                  {p.brandId} • {p.durationSec.toFixed(1)}s • {p.graphicsCount}{" "}
-                  grafis
-                </div>
-              </button>
-            ))}
+              );
+            })}
           </div>
 
           {/* Detail Studio */}
@@ -823,17 +1063,38 @@ export const ProjectsView: React.FC<{
 
                         {isLive && activeCaption && activeBrand && (
                           <div
+                            onPointerDown={handleStartCaptionYDrag}
+                            onDoubleClick={() => {
+                              if (!draftTimeline) return;
+                              const updated = { ...draftTimeline, captionOffsetY: 0 };
+                              setDraftTimeline(updated);
+                              setEdlText(JSON.stringify(updated, null, 2));
+                              setSubDirty(true);
+                            }}
+                            title="Tarik ke atas/bawah untuk menggeser posisi vertikal subtitle (double-click untuk reset)"
                             style={{
                               position: "absolute",
-                              left: 18,
-                              right: 18,
+                              left: 14,
+                              right: 14,
                               ...(isLiveSplit &&
                               draftTimeline?.source.sourceAspect === "16:9"
                                 ? { top: 392 }
                                 : { bottom: 98 }),
+                              transform: `translateY(${Math.round(((draftTimeline?.captionOffsetY ?? 0) * 498) / 1920)}px)`,
                               textAlign: "center",
                               lineHeight: 1.15,
-                              pointerEvents: "none",
+                              pointerEvents: "auto",
+                              cursor: draggingCaptionY ? "grabbing" : "ns-resize",
+                              userSelect: "none",
+                              touchAction: "none",
+                              padding: "4px 6px",
+                              borderRadius: 8,
+                              border: draggingCaptionY
+                                ? "1px dashed #e67e45"
+                                : "1px dashed transparent",
+                              background: draggingCaptionY
+                                ? "rgba(217, 107, 56, 0.14)"
+                                : "transparent",
                             }}
                           >
                             {activeCaption.words.map((w, idx) => {

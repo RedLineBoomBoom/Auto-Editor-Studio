@@ -194,6 +194,11 @@ type DragState =
       trackRectLeft: number;
     }
   | {
+      mode: "resize-preview";
+      startClientY: number;
+      origHeight: number;
+    }
+  | {
       mode: "minimap";
       barRectLeft: number;
       barWidth: number;
@@ -244,6 +249,16 @@ export const TimelineEditorView: React.FC<{
   const [sfxPreviewEnabled, setSfxPreviewEnabled] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [pxPerSec, setPxPerSec] = useState(88);
+  const [previewHeightPx, setPreviewHeightPx] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem("nle_preview_height_px"));
+      if (Number.isFinite(saved) && saved >= 320 && saved <= 880) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 490;
+  });
+  const [resizingPreview, setResizingPreview] = useState(false);
   const [scrollLeftPx, setScrollLeftPx] = useState(0);
   const [viewportWidthPx, setViewportWidthPx] = useState(900);
   const [dragReadout, setDragReadout] = useState<string | null>(null);
@@ -262,12 +277,18 @@ export const TimelineEditorView: React.FC<{
   const lastPlaybackTimeRef = useRef<number>(0);
   const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
 
+  // Sync only when explicitly opened from another tab with a specific project
   useEffect(() => {
     if (initialProjectId) setSelectedProjectId(initialProjectId);
-    else if (!selectedProjectId && projects.length > 0) {
+  }, [initialProjectId]);
+
+  // Fallback to first project only when none selected or previous was deleted
+  useEffect(() => {
+    if (projects.length === 0) return;
+    if (!selectedProjectId || !projects.some((p) => p.id === selectedProjectId)) {
       setSelectedProjectId(projects[0].id);
     }
-  }, [initialProjectId, projects, selectedProjectId]);
+  }, [projects, selectedProjectId]);
 
   const loadProject = useCallback(async (id: string) => {
     try {
@@ -736,6 +757,20 @@ export const TimelineEditorView: React.FC<{
         return;
       }
 
+      if (drag.mode === "resize-preview") {
+        const nextH = Math.max(
+          320,
+          Math.min(880, Math.round(drag.origHeight + (e.clientY - drag.startClientY)))
+        );
+        setPreviewHeightPx(nextH);
+        try {
+          localStorage.setItem("nle_preview_height_px", String(nextH));
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
       if (drag.mode === "minimap") {
         const el = timelineScrollRef.current;
         if (!el) return;
@@ -852,10 +887,14 @@ export const TimelineEditorView: React.FC<{
 
     const onPointerUp = () => {
       const drag = dragRef.current;
+      if (drag?.mode === "resize-preview") {
+        setResizingPreview(false);
+      }
       if (
         drag &&
         drag.mode !== "scrub" &&
         drag.mode !== "minimap" &&
+        drag.mode !== "resize-preview" &&
         drag.hasMoved
       ) {
         setUndoStack((u) => [...u.slice(-39), drag.snapshot]);
@@ -1175,6 +1214,7 @@ export const TimelineEditorView: React.FC<{
                 playbackRate={playbackRate}
                 muted={muted}
                 isActive={isActive}
+                previewHeightPx={previewHeightPx}
                 playerRef={playerRef}
                 initialFrame={lastSavedFrameRef.current}
                 onFrameUpdate={handlePlayerFrameUpdate}
@@ -1269,7 +1309,10 @@ export const TimelineEditorView: React.FC<{
             </div>
 
             {/* Right Contextual Inspector */}
-            <div className="nle-inspector-pane">
+            <div
+              className="nle-inspector-pane"
+              style={{ maxHeight: previewHeightPx + 78 }}
+            >
               <ClipInspector
                 projectId={selectedProjectId ?? timeline.projectId}
                 timeline={timeline}
@@ -1286,6 +1329,34 @@ export const TimelineEditorView: React.FC<{
                 onAuditionSfx={playSfxAudition}
               />
             </div>
+          </div>
+
+          {/* DRAGGABLE VERTICAL SPLITTER TO ENLARGE / SHRINK VIDEO PREVIEW */}
+          <div
+            className={`nle-v-splitter ${resizingPreview ? "dragging" : ""}`}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setResizingPreview(true);
+              dragRef.current = {
+                mode: "resize-preview",
+                startClientY: e.clientY,
+                origHeight: previewHeightPx,
+              };
+            }}
+            onDoubleClick={() => {
+              setPreviewHeightPx(490);
+              try {
+                localStorage.setItem("nle_preview_height_px", "490");
+              } catch {
+                // ignore
+              }
+            }}
+            title="Tarik ke bawah untuk memperbesar preview video, tarik ke atas untuk memperkecil (double-click untuk reset)"
+          >
+            <span className="nle-v-splitter-grip" />
+            <span className="nle-v-splitter-hint">
+              Tarik ke bawah untuk memperbesar preview ({previewHeightPx}px)
+            </span>
           </div>
 
           {/* BOTTOM INTERACTIVE MULTI-TRACK TIMELINE */}
