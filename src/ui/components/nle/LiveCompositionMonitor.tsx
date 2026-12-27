@@ -12,6 +12,23 @@ function toBrowserMediaUrl(
   if (/^(https?:\/\/|\/api\/|blob:|data:)/i.test(rawPath)) return rawPath;
 
   const normalized = rawPath.replace(/\\/g, "/");
+  // Works for single projects, multi-clip subfolders (clips/clip-N/work/...), AND custom output folders!
+  const workIdx = normalized.toLowerCase().lastIndexOf("/work/");
+  if (workIdx >= 0) {
+    const rel = normalized.slice(workIdx + 1); // "work/..."
+    return `/api/projects/${encodeURIComponent(projectId)}/media/${rel
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
+  }
+  const brollIdx = normalized.toLowerCase().lastIndexOf("/broll/");
+  if (brollIdx >= 0) {
+    const rel = normalized.slice(brollIdx + 1); // "broll/..."
+    return `/api/projects/${encodeURIComponent(projectId)}/media/${rel
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
+  }
   const marker = `/projects/${projectId}/`;
   const idx = normalized.toLowerCase().indexOf(marker.toLowerCase());
   if (idx >= 0) {
@@ -156,11 +173,15 @@ export const LiveCompositionMonitor: React.FC<LiveCompositionMonitorProps> = ({
 
   const compW = timeline.width || 1080;
   const compH = timeline.height || 1920;
-  const monitorHeight = Math.max(300, Math.min(920, Math.round(previewHeightPx)));
-  const monitorWidth = Math.round(monitorHeight * (compW / compH));
+  const rawHeight = Math.max(300, Math.min(920, Math.round(previewHeightPx)));
+  const rawWidth = Math.round(rawHeight * (compW / compH));
+  const maxMonitorWidth = compW > compH ? 760 : 540;
+  const monitorWidth = Math.min(rawWidth, maxMonitorWidth);
+  const monitorHeight = Math.round(monitorWidth * (compH / compW));
 
   return (
     <div
+      data-no-translate="true"
       style={{
         width: monitorWidth,
         height: monitorHeight,
@@ -168,7 +189,7 @@ export const LiveCompositionMonitor: React.FC<LiveCompositionMonitorProps> = ({
         overflow: "hidden",
         position: "relative",
         border: "2px solid var(--border-strong)",
-        boxShadow: "0 18px 46px rgba(0,0,0,0.52)",
+        boxShadow: "var(--phone-shadow)",
         background: "#000",
         flexShrink: 0,
       }}

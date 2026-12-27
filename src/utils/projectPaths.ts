@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { PROJECTS_DIR } from "./config.js";
+import { getProjectsDir } from "./config.js";
 
 export interface ResolvedProjectPaths {
   /** Full logical project ID (e.g. "my-video" or "my-video__clip-1") */
@@ -37,16 +37,17 @@ export function resolveProjectPaths(rawId: string): ResolvedProjectPaths {
     .replace(/^-+|-+$/g, "");
   const id = cleaned || "untitled";
 
+  const projectsRoot = getProjectsDir();
   const match = id.match(/^(.+)__(clip-\d+(?:-\d+)?)$/);
   if (match) {
     const folderId = match[1];
     const clipKey = match[2];
-    const outputDir = path.join(PROJECTS_DIR, folderId);
+    const outputDir = path.join(projectsRoot, folderId);
     const dataDir = path.join(outputDir, "clips", clipKey);
     return { id, folderId, clipKey, dataDir, outputDir };
   }
 
-  const dir = path.join(PROJECTS_DIR, id);
+  const dir = path.join(projectsRoot, id);
   return { id, folderId: id, clipKey: null, dataDir: dir, outputDir: dir };
 }
 

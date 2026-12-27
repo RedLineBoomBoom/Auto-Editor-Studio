@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Film,
   Layers,
+  Minus,
   Pause,
   Play,
   Plus,
@@ -23,6 +24,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { useI18n } from "../../i18n";
 import {
   apiJson,
   type BrandKit,
@@ -35,6 +37,16 @@ import {
 } from "../../types";
 import { ClipInspector, type NleSelection } from "./ClipInspector";
 import { LiveCompositionMonitor } from "./LiveCompositionMonitor";
+import { packTimelineLanes } from "./timelineLanes";
+
+type TrackKind = "graphic" | "caption" | "scene" | "sfx";
+
+const TRACK_ROW_HEIGHT: Record<TrackKind, number> = {
+  graphic: 52,
+  caption: 46,
+  scene: 48,
+  sfx: 34,
+};
 
 function fmtTimecode(sec: number): string {
   const s = Math.max(0, sec);
@@ -210,6 +222,8 @@ type DragState =
       kind: "scene" | "graphic" | "caption" | "sfx";
       id: string;
       startClientX: number;
+      startClientY: number;
+      origLane: number;
       origStart: number;
       origEnd: number;
       snapshot: TimelineEDL;
@@ -233,6 +247,7 @@ export const TimelineEditorView: React.FC<{
   onStartJob,
   onRefresh,
 }) => {
+  const { bi, t } = useI18n();
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     initialProjectId ?? projects[0]?.id ?? null
   );
@@ -249,6 +264,13 @@ export const TimelineEditorView: React.FC<{
   const [sfxPreviewEnabled, setSfxPreviewEnabled] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [pxPerSec, setPxPerSec] = useState(88);
+  const [manualLanes, setManualLanes] = useState<Record<TrackKind, number>>({
+    graphic: 1,
+    caption: 1,
+    scene: 1,
+    sfx: 1,
+  });
+  const [pinnedLanes, setPinnedLanes] = useState<Record<string, number>>({});
   const [previewHeightPx, setPreviewHeightPx] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem("nle_preview_height_px"));
@@ -790,9 +812,24 @@ export const TimelineEditorView: React.FC<{
       }
 
       const rawDxPx = e.clientX - drag.startClientX;
+      const rawDyPx = e.clientY - drag.startClientY;
       if (!drag.hasMoved) {
-        if (Math.abs(rawDxPx) < 5) return; // 5px anti-misclick deadzone
+        if (Math.abs(rawDxPx) < 5 && Math.abs(rawDyPx) < 8) return; // anti-misclick deadzone
         drag.hasMoved = true;
+      }
+
+      // Allow dragging a clip vertically into another sub-lane of the same track
+      if (drag.mode === "move") {
+        const rowH = TRACK_ROW_HEIGHT[drag.kind];
+        const laneShift = Math.round(rawDyPx / rowH);
+        if (laneShift !== 0) {
+          const maxLane = Math.max(0, (manualLanes[drag.kind] ?? 1) + 4);
+          const targetLane = Math.max(0, Math.min(maxLane, drag.origLane + laneShift));
+          const pinKey = `${drag.kind}:${drag.id}`;
+          setPinnedLanes((prev) =>
+            prev[pinKey] === targetLane ? prev : { ...prev, [pinKey]: targetLane }
+          );
+        }
       }
 
       const dxSec = rawDxPx / pxPerSec;
@@ -910,7 +947,7 @@ export const TimelineEditorView: React.FC<{
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
-  }, [timeline, pxPerSec, seekTo]);
+  }, [timeline, pxPerSec, seekTo, manualLanes]);
 
   const activeBrand = useMemo(() => {
     if (!timeline) return brands[0];
@@ -920,27 +957,95 @@ export const TimelineEditorView: React.FC<{
   const durationSec = timeline?.durationSec ?? 60;
   const trackTotalWidth = Math.max(920, Math.ceil(durationSec * pxPerSec) + 120);
 
-  // Auto-stagger SFX clips into 2 mini-rows so closely timed SFX never overlap visually
-  const staggeredSfx = useMemo(() => {
-    if (!timeline) return [];
-    const visible = timeline.sfxEvents
-      .filter((ev) => ev.type !== "none")
-      .slice()
-      .sort((a, b) => a.timeSec - b.timeSec);
-    const rowEndPx = [-999, -999];
-    return visible.map((ev) => {
-      const left = ev.timeSec * pxPerSec;
-      const width = Math.max(66, Math.min(110, pxPerSec * 0.85));
-      let row = 0;
-      if (left < rowEndPx[0] + 6 && left >= rowEndPx[1] + 6) {
-        row = 1;
-      } else if (left < rowEndPx[0] + 6 && left < rowEndPx[1] + 6) {
-        row = rowEndPx[0] <= rowEndPx[1] ? 0 : 1;
+  // Reset manual/pinned lanes when switching projects so each project starts clean
+  useEffect(() => {
+    setManualLanes({ graphic: 1, caption: 1, scene: 1, sfx: 1 });
+    setPinnedLanes({});
+  }, [selectedProjectId]);
+
+  // Dynamic zero-overlap multi-lane packing for ALL 4 track types (expands 1 -> 2 -> 3... ONLY when overlapping or manually added)
+  const packedGraphics = useMemo(() => {
+    if (!timeline) return packTimelineLanes<GraphicOverlay>([], { manualLanes: manualLanes.graphic });
+    return packTimelineLanes(
+      timeline.graphics.map((g) => ({
+        item: g,
+        id: g.id,
+        left: g.startSec * pxPerSec,
+        width: Math.max(36, (g.endSec - g.startSec) * pxPerSec),
+        preferredLane: pinnedLanes[`graphic:${g.id}`],
+      })),
+      { gap: 4, manualLanes: manualLanes.graphic }
+    );
+  }, [timeline, pxPerSec, manualLanes.graphic, pinnedLanes]);
+
+  const packedCaptions = useMemo(() => {
+    if (!timeline) return packTimelineLanes<TimelineEDL["captions"][number]>([], { manualLanes: manualLanes.caption });
+    return packTimelineLanes(
+      timeline.captions.map((c) => ({
+        item: c,
+        id: c.id,
+        left: c.startSec * pxPerSec,
+        width: Math.max(32, (c.endSec - c.startSec) * pxPerSec),
+        preferredLane: pinnedLanes[`caption:${c.id}`],
+      })),
+      { gap: 4, manualLanes: manualLanes.caption }
+    );
+  }, [timeline, pxPerSec, manualLanes.caption, pinnedLanes]);
+
+  const packedScenes = useMemo(() => {
+    if (!timeline) return packTimelineLanes<TimelineEDL["scenes"][number]>([], { manualLanes: manualLanes.scene });
+    return packTimelineLanes(
+      timeline.scenes.map((s) => ({
+        item: s,
+        id: s.id,
+        left: s.startSec * pxPerSec,
+        width: Math.max(40, (s.endSec - s.startSec) * pxPerSec),
+        preferredLane: pinnedLanes[`scene:${s.id}`],
+      })),
+      { gap: 3, manualLanes: manualLanes.scene }
+    );
+  }, [timeline, pxPerSec, manualLanes.scene, pinnedLanes]);
+
+  const packedSfx = useMemo(() => {
+    if (!timeline) return packTimelineLanes<TimelineEDL["sfxEvents"][number]>([], { manualLanes: manualLanes.sfx });
+    const visible = timeline.sfxEvents.filter((ev) => ev.type !== "none");
+    return packTimelineLanes(
+      visible.map((ev) => ({
+        item: ev,
+        id: ev.id,
+        left: ev.timeSec * pxPerSec,
+        width: Math.max(66, Math.min(110, pxPerSec * 0.85)),
+        preferredLane: pinnedLanes[`sfx:${ev.id}`],
+      })),
+      { gap: 5, manualLanes: manualLanes.sfx }
+    );
+  }, [timeline, pxPerSec, manualLanes.sfx, pinnedLanes]);
+
+  const addManualLane = (kind: TrackKind, currentTotal: number) => {
+    setManualLanes((prev) => ({
+      ...prev,
+      [kind]: Math.min(12, Math.max(prev[kind], currentTotal) + 1),
+    }));
+  };
+
+  const removeManualLane = (kind: TrackKind, currentUsed: number, currentTotal: number) => {
+    if (currentTotal <= currentUsed) return;
+    setManualLanes((prev) => ({
+      ...prev,
+      [kind]: Math.max(1, currentTotal - 1),
+    }));
+    // Unpin any clip whose preferredLane was >= new total
+    const nextMax = Math.max(0, currentTotal - 2);
+    setPinnedLanes((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        if (k.startsWith(`${kind}:`) && next[k] > nextMax) {
+          next[k] = nextMax;
+        }
       }
-      rowEndPx[row] = left + width;
-      return { ev, left, width, row };
+      return next;
     });
-  }, [timeline, pxPerSec]);
+  };
 
   const rulerTicks = useMemo(() => {
     const step = pxPerSec >= 110 ? 1 : pxPerSec >= 55 ? 2 : 5;
@@ -957,7 +1062,8 @@ export const TimelineEditorView: React.FC<{
     kind: "scene" | "graphic" | "caption" | "sfx",
     id: string,
     origStart: number,
-    origEnd: number
+    origEnd: number,
+    origLane = 0
   ) => {
     if (!timeline) return;
     e.stopPropagation();
@@ -967,6 +1073,8 @@ export const TimelineEditorView: React.FC<{
       kind,
       id,
       startClientX: e.clientX,
+      startClientY: e.clientY,
+      origLane,
       origStart,
       origEnd,
       snapshot: structuredClone(timeline),
@@ -1068,12 +1176,13 @@ export const TimelineEditorView: React.FC<{
     return (
       <div className="card" style={{ textAlign: "center", padding: 48 }}>
         <div style={{ fontWeight: 700, fontSize: 16 }}>
-          Belum ada proyek untuk diedit di Timeline
+          {bi("Belum ada proyek untuk diedit di Timeline", "No projects to edit on the Timeline")}
         </div>
         <div style={{ color: "var(--muted)", fontSize: 13.5, marginTop: 6 }}>
-          Buat proyek pertama di menu <strong>Edit Video Baru</strong> terlebih
-          dahulu, lalu buka di <strong>Timeline Editor</strong> untuk mengedit
-          secara real-time.
+          {bi(
+            "Buat proyek pertama di menu Edit Video Baru terlebih dahulu, lalu buka di Timeline Editor untuk mengedit secara real-time.",
+            "Create your first project under New Video Edit, then open it in Timeline Editor to edit in real time."
+          )}
         </div>
       </div>
     );
@@ -1099,7 +1208,7 @@ export const TimelineEditorView: React.FC<{
           </select>
           {dirty && (
             <span className="badge warn" style={{ fontSize: 10.5 }}>
-              Belum disimpan
+              {bi("Belum disimpan", "Unsaved")}
             </span>
           )}
         </div>
@@ -1127,16 +1236,22 @@ export const TimelineEditorView: React.FC<{
             type="button"
             className="btn btn-sm"
             onClick={() => setSelection(null)}
-            title="Buka pengaturan Brand Kit & Watermark (Teks / Logo)"
+            title={bi(
+              "Buka pengaturan Brand Kit & Watermark (Teks / Logo)",
+              "Open Brand Kit & Watermark (Text / Logo) settings"
+            )}
           >
-            Watermark &amp; Tema
+            {bi("Watermark & Tema", "Watermark & Theme")}
           </button>
           <button
             type="button"
             className="btn btn-sm"
             disabled={saving || !timeline}
             onClick={() => void handleSave(true)}
-            title="Sinkronkan ulang SFX secara otomatis sesuai posisi scene & grafis"
+            title={bi(
+              "Sinkronkan ulang SFX secara otomatis sesuai posisi scene & grafis",
+              "Auto-sync SFX events to scene and motion graphic timestamps"
+            )}
           >
             Sync SFX
           </button>
@@ -1147,7 +1262,7 @@ export const TimelineEditorView: React.FC<{
             onClick={() => void handleSave(false)}
           >
             <Save size={13} />
-            {saving ? "Menyimpan..." : "Simpan"}
+            {saving ? bi("Menyimpan...", "Saving...") : t("save")}
           </button>
           <button
             type="button"
@@ -1156,7 +1271,7 @@ export const TimelineEditorView: React.FC<{
             onClick={() => void handleRenderFinal()}
           >
             <RefreshCw size={13} />
-            Render Final
+            {bi("Render Final", "Final Render")}
           </button>
         </div>
       </div>
@@ -1174,7 +1289,7 @@ export const TimelineEditorView: React.FC<{
             background: errorMsg ? "var(--danger-soft)" : "var(--surface)",
             border: "1px solid var(--border)",
             fontSize: 12,
-            color: errorMsg ? "#ff9f9f" : "#6ce3b1",
+            color: errorMsg ? "var(--danger-ink)" : "var(--success-ink)",
           }}
         >
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -1497,22 +1612,86 @@ export const TimelineEditorView: React.FC<{
             <div className="nle-tl-body">
               <div className="nle-track-headers">
                 <div className="nle-ruler-corner">TIMELINE</div>
-                <div className="nle-track-header lane-graphic">
-                  <Layers size={13} color="#ffb895" />
-                  <span>Grafis</span>
-                </div>
-                <div className="nle-track-header lane-caption">
-                  <Subtitles size={13} color="#6ce3b1" />
-                  <span>Subtitle</span>
-                </div>
-                <div className="nle-track-header lane-scene">
-                  <Film size={13} color="#6ea8fe" />
-                  <span>Scene</span>
-                </div>
-                <div className="nle-track-header lane-sfx">
-                  <Volume2 size={13} color="#f5c969" />
-                  <span>SFX</span>
-                </div>
+
+                {(
+                  [
+                    {
+                      kind: "graphic" as const,
+                      label: bi("Grafis", "Graphics"),
+                      icon: <Layers size={13} color="#ffb895" />,
+                      packed: packedGraphics,
+                    },
+                    {
+                      kind: "caption" as const,
+                      label: "Subtitle",
+                      icon: <Subtitles size={13} color="#6ce3b1" />,
+                      packed: packedCaptions,
+                    },
+                    {
+                      kind: "scene" as const,
+                      label: "Scene",
+                      icon: <Film size={13} color="#6ea8fe" />,
+                      packed: packedScenes,
+                    },
+                    {
+                      kind: "sfx" as const,
+                      label: "SFX",
+                      icon: <Volume2 size={13} color="#f5c969" />,
+                      packed: packedSfx,
+                    },
+                  ] as const
+                ).map(({ kind, label, icon, packed }) => {
+                  const rowH = TRACK_ROW_HEIGHT[kind];
+                  const canRemove = packed.totalLanes > packed.usedLanes;
+                  return (
+                    <div key={`hdr-grp-${kind}`} className="nle-track-group-header">
+                      {Array.from({ length: packed.totalLanes }, (_, laneIdx) => (
+                        <div
+                          key={`hdr-${kind}-${laneIdx}`}
+                          className={`nle-track-header lane-${kind} ${laneIdx > 0 ? "sub-lane" : ""}`}
+                          style={{ height: rowH }}
+                        >
+                          <div className="nle-track-header-left">
+                            {laneIdx === 0 ? icon : <span style={{ width: 13, display: "inline-block" }} />}
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {packed.totalLanes > 1 ? `${label} ${laneIdx + 1}` : label}
+                            </span>
+                          </div>
+                          <div className="nle-track-header-actions">
+                            {laneIdx === 0 && (
+                              <button
+                                type="button"
+                                className="nle-lane-btn"
+                                onClick={() => addManualLane(kind, packed.totalLanes)}
+                                title={bi(
+                                  `Tambah baris track ${label} manual`,
+                                  `Add manual ${label} track row`
+                                )}
+                              >
+                                <Plus size={11} />
+                              </button>
+                            )}
+                            {laneIdx === packed.totalLanes - 1 && canRemove && (
+                              <button
+                                type="button"
+                                className="nle-lane-btn remove"
+                                onClick={() =>
+                                  removeManualLane(kind, packed.usedLanes, packed.totalLanes)
+                                }
+                                title={bi(
+                                  `Hapus baris kosong track ${label}`,
+                                  `Remove empty ${label} track row`
+                                )}
+                              >
+                                <Minus size={11} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
 
               <div
@@ -1554,31 +1733,41 @@ export const TimelineEditorView: React.FC<{
                     ))}
                   </div>
 
-                  {/* TRACK 1: MOTION GRAPHICS */}
-                  <div className="nle-lane lane-graphic">
-                    {timeline.graphics.map((g) => {
-                      const left = g.startSec * pxPerSec;
-                      const width = Math.max(36, (g.endSec - g.startSec) * pxPerSec);
+                  {/* TRACK 1: MOTION GRAPHICS (dynamic multi-lane, zero overlap!) */}
+                  <div
+                    className="nle-lane lane-graphic"
+                    style={{ height: packedGraphics.totalLanes * TRACK_ROW_HEIGHT.graphic }}
+                  >
+                    {Array.from({ length: packedGraphics.totalLanes - 1 }, (_, i) => (
+                      <div
+                        key={`div-g-${i}`}
+                        className="nle-sublane-divider"
+                        style={{ top: (i + 1) * TRACK_ROW_HEIGHT.graphic }}
+                      />
+                    ))}
+                    {packedGraphics.items.map(({ item: g, left, width, lane }) => {
                       const sel =
                         selection?.kind === "graphic" && selection.id === g.id;
+                      const top = lane * TRACK_ROW_HEIGHT.graphic + 5;
+                      const height = TRACK_ROW_HEIGHT.graphic - 10;
                       return (
                         <div
                           key={g.id}
                           className={`nle-clip graphic ${sel ? "selected" : ""}`}
-                          style={{ left, width }}
+                          style={{ left, width, top, height }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "graphic", id: g.id });
                           }}
                           onPointerDown={(e) =>
-                            startClipDrag(e, "move", "graphic", g.id, g.startSec, g.endSec)
+                            startClipDrag(e, "move", "graphic", g.id, g.startSec, g.endSec, lane)
                           }
                           title={`${g.type}: ${graphicLabel(g)} (${g.startSec.toFixed(2)}s–${g.endSec.toFixed(2)}s)`}
                         >
                           <div
                             className="nle-trim-handle left"
                             onPointerDown={(e) =>
-                              startClipDrag(e, "trim-start", "graphic", g.id, g.startSec, g.endSec)
+                              startClipDrag(e, "trim-start", "graphic", g.id, g.startSec, g.endSec, lane)
                             }
                           />
                           <div className="nle-clip-stack">
@@ -1588,7 +1777,7 @@ export const TimelineEditorView: React.FC<{
                           <div
                             className="nle-trim-handle right"
                             onPointerDown={(e) =>
-                              startClipDrag(e, "trim-end", "graphic", g.id, g.startSec, g.endSec)
+                              startClipDrag(e, "trim-end", "graphic", g.id, g.startSec, g.endSec, lane)
                             }
                           />
                         </div>
@@ -1596,39 +1785,49 @@ export const TimelineEditorView: React.FC<{
                     })}
                   </div>
 
-                  {/* TRACK 2: SUBTITLES */}
-                  <div className="nle-lane lane-caption">
-                    {timeline.captions.map((c) => {
-                      const left = c.startSec * pxPerSec;
-                      const width = Math.max(32, (c.endSec - c.startSec) * pxPerSec);
+                  {/* TRACK 2: SUBTITLES (dynamic multi-lane, zero overlap!) */}
+                  <div
+                    className="nle-lane lane-caption"
+                    style={{ height: packedCaptions.totalLanes * TRACK_ROW_HEIGHT.caption }}
+                  >
+                    {Array.from({ length: packedCaptions.totalLanes - 1 }, (_, i) => (
+                      <div
+                        key={`div-c-${i}`}
+                        className="nle-sublane-divider"
+                        style={{ top: (i + 1) * TRACK_ROW_HEIGHT.caption }}
+                      />
+                    ))}
+                    {packedCaptions.items.map(({ item: c, left, width, lane }) => {
                       const sel =
                         selection?.kind === "caption" && selection.id === c.id;
                       const text = c.words.map((w) => w.text).join(" ");
+                      const top = lane * TRACK_ROW_HEIGHT.caption + 5;
+                      const height = TRACK_ROW_HEIGHT.caption - 10;
                       return (
                         <div
                           key={c.id}
                           className={`nle-clip caption ${sel ? "selected" : ""}`}
-                          style={{ left, width }}
+                          style={{ left, width, top, height }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "caption", id: c.id });
                           }}
                           onPointerDown={(e) =>
-                            startClipDrag(e, "move", "caption", c.id, c.startSec, c.endSec)
+                            startClipDrag(e, "move", "caption", c.id, c.startSec, c.endSec, lane)
                           }
                           title={`${text} (${c.startSec.toFixed(2)}s–${c.endSec.toFixed(2)}s)`}
                         >
                           <div
                             className="nle-trim-handle left"
                             onPointerDown={(e) =>
-                              startClipDrag(e, "trim-start", "caption", c.id, c.startSec, c.endSec)
+                              startClipDrag(e, "trim-start", "caption", c.id, c.startSec, c.endSec, lane)
                             }
                           />
                           <span className="nle-clip-label">{text}</span>
                           <div
                             className="nle-trim-handle right"
                             onPointerDown={(e) =>
-                              startClipDrag(e, "trim-end", "caption", c.id, c.startSec, c.endSec)
+                              startClipDrag(e, "trim-end", "caption", c.id, c.startSec, c.endSec, lane)
                             }
                           />
                         </div>
@@ -1636,36 +1835,50 @@ export const TimelineEditorView: React.FC<{
                     })}
                   </div>
 
-                  {/* TRACK 3: SCENES */}
-                  <div className="nle-lane lane-scene">
-                    {timeline.scenes.map((s) => {
-                      const left = s.startSec * pxPerSec;
-                      const width = Math.max(40, (s.endSec - s.startSec) * pxPerSec);
+                  {/* TRACK 3: SCENES (dynamic multi-lane, zero overlap!) */}
+                  <div
+                    className="nle-lane lane-scene"
+                    style={{ height: packedScenes.totalLanes * TRACK_ROW_HEIGHT.scene }}
+                  >
+                    {Array.from({ length: packedScenes.totalLanes - 1 }, (_, i) => (
+                      <div
+                        key={`div-s-${i}`}
+                        className="nle-sublane-divider"
+                        style={{ top: (i + 1) * TRACK_ROW_HEIGHT.scene }}
+                      />
+                    ))}
+                    {packedScenes.items.map(({ item: s, left, width, lane }) => {
                       const sel =
                         selection?.kind === "scene" && selection.id === s.id;
+                      const top = lane * TRACK_ROW_HEIGHT.scene + 5;
+                      const height = TRACK_ROW_HEIGHT.scene - 10;
                       return (
                         <div
                           key={s.id}
                           className={`nle-clip scene ${s.layout === "editorial-split" ? "split" : ""} ${sel ? "selected" : ""}`}
-                          style={{ left, width }}
+                          style={{ left, width, top, height }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "scene", id: s.id });
                           }}
                           onPointerDown={(e) =>
-                            startClipDrag(e, "move", "scene", s.id, s.startSec, s.endSec)
+                            startClipDrag(e, "move", "scene", s.id, s.startSec, s.endSec, lane)
                           }
                           title={`${s.id}: ${s.layout} (${s.startSec.toFixed(2)}s–${s.endSec.toFixed(2)}s)`}
                         >
                           <div
                             className="nle-trim-handle left"
                             onPointerDown={(e) =>
-                              startClipDrag(e, "trim-start", "scene", s.id, s.startSec, s.endSec)
+                              startClipDrag(e, "trim-start", "scene", s.id, s.startSec, s.endSec, lane)
                             }
                           />
                           <div className="nle-clip-stack">
                             <span className="nle-clip-label">
-                              {s.layout === "editorial-split" ? "Split Canvas" : "Full 9:16"}
+                              {s.layout === "broll-cutaway"
+                                ? `B-Roll: ${s.brollLabel || "Cutaway"}`
+                                : s.layout === "editorial-split"
+                                  ? "Split Canvas"
+                                  : "Full Frame"}
                             </span>
                             <span className="nle-clip-tag">
                               {(s.endSec - s.startSec).toFixed(1)}s
@@ -1674,7 +1887,7 @@ export const TimelineEditorView: React.FC<{
                           <div
                             className="nle-trim-handle right"
                             onPointerDown={(e) =>
-                              startClipDrag(e, "trim-end", "scene", s.id, s.startSec, s.endSec)
+                              startClipDrag(e, "trim-end", "scene", s.id, s.startSec, s.endSec, lane)
                             }
                           />
                         </div>
@@ -1682,16 +1895,28 @@ export const TimelineEditorView: React.FC<{
                     })}
                   </div>
 
-                  {/* TRACK 4: SFX (auto-staggered 2 mini-rows so markers never overlap!) */}
-                  <div className="nle-lane lane-sfx">
-                    {staggeredSfx.map(({ ev, left, width, row }) => {
+                  {/* TRACK 4: SFX (dynamic multi-lane, 1..N rows automatically + manual!) */}
+                  <div
+                    className="nle-lane lane-sfx"
+                    style={{ height: packedSfx.totalLanes * TRACK_ROW_HEIGHT.sfx }}
+                  >
+                    {Array.from({ length: packedSfx.totalLanes - 1 }, (_, i) => (
+                      <div
+                        key={`div-sfx-${i}`}
+                        className="nle-sublane-divider"
+                        style={{ top: (i + 1) * TRACK_ROW_HEIGHT.sfx }}
+                      />
+                    ))}
+                    {packedSfx.items.map(({ item: ev, left, width, lane }) => {
                       const sel =
                         selection?.kind === "sfx" && selection.id === ev.id;
+                      const top = lane * TRACK_ROW_HEIGHT.sfx + 5;
+                      const height = TRACK_ROW_HEIGHT.sfx - 10;
                       return (
                         <div
                           key={ev.id}
-                          className={`nle-clip sfx row-${row} ${sel ? "selected" : ""}`}
-                          style={{ left, width }}
+                          className={`nle-clip sfx ${sel ? "selected" : ""}`}
+                          style={{ left, width, top, height }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "sfx", id: ev.id });
@@ -1703,7 +1928,8 @@ export const TimelineEditorView: React.FC<{
                               "sfx",
                               ev.id,
                               ev.timeSec,
-                              ev.timeSec + 0.5
+                              ev.timeSec + 0.5,
+                              lane
                             )
                           }
                           title={`${ev.type} @ ${ev.timeSec.toFixed(2)}s`}

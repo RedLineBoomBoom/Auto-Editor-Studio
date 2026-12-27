@@ -10,6 +10,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import { apiJson, type BrandKit } from "../types";
 
 type PreviewMode = "split-flow" | "full-card" | "metric" | "compare";
@@ -97,6 +98,7 @@ export const BrandsView: React.FC<{
   isActive: boolean;
   onRefresh: () => Promise<void>;
 }> = ({ brands, isActive, onRefresh }) => {
+  const { bi } = useI18n();
   const [draft, setDraft] = useState<BrandKit | null>(brands[0] ?? null);
   const [glossaryText, setGlossaryText] = useState("");
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -215,14 +217,16 @@ export const BrandsView: React.FC<{
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Brand Kits Multi-Kreator</h1>
+          <h1 className="page-title">{bi("Brand Kits Multi-Kreator", "Multi-Creator Brand Kits")}</h1>
           <p className="page-subtitle">
-            Ubah warna, font, tekstur canvas, atau karakter gerak — preview di kanan
-            otomatis berubah dan memutar animasi secara real-time.
+            {bi(
+              "Ubah warna, font, tekstur canvas, atau karakter gerak — preview di kanan otomatis berubah dan memutar animasi secara real-time.",
+              "Customize colors, typography, canvas texture, or motion curves — the right-hand preview updates and animates in real time."
+            )}
           </p>
         </div>
         <button className="btn btn-primary" onClick={handleCreateNew}>
-          <Plus size={15} /> Brand Kit Baru
+          <Plus size={15} /> {bi("Brand Kit Baru", "New Brand Kit")}
         </button>
       </div>
 
@@ -329,6 +333,15 @@ export const BrandsView: React.FC<{
                 </option>
                 <option value="data-cards">
                   Data Cards &amp; Visual Math (3 Kartu Ikon Hook + Bar Meter Matrix + Toggle Pilihan ✓ + Visual Math)
+                </option>
+                <option value="lime-kinetic">
+                  Emerald Lime 2.5D (Kanvas Hijau Zamrud Gelap + Pil Lime Neon + UI Timeline NLE &amp; Kartu Rating 5 Bintang)
+                </option>
+                <option value="saas-studio">
+                  White SaaS Dashboard (Kanvas SaaS Putih Bersih + Grid Kalender Pastel + Kartu KPI &amp; Klik Kursor CTA)
+                </option>
+                <option value="apple-keynote">
+                  Apple Dark Keynote (Slide Gelap Minimalis 2 Warna + Checklist Biru iOS + Chat iMessage + Strip Preview A/B/C)
                 </option>
               </select>
             </div>
@@ -582,7 +595,7 @@ export const BrandsView: React.FC<{
                   padding: "8px 12px",
                   borderRadius: 8,
                   background: "var(--success-soft)",
-                  color: "#6ce3b1",
+                  color: "var(--success-ink)",
                   fontSize: 12.5,
                   display: "flex",
                   alignItems: "center",
@@ -599,7 +612,7 @@ export const BrandsView: React.FC<{
                   padding: "8px 12px",
                   borderRadius: 8,
                   background: "var(--danger-soft)",
-                  color: "#ff9f9f",
+                  color: "var(--danger-ink)",
                   fontSize: 12.5,
                 }}
               >
@@ -668,7 +681,8 @@ export const BrandsView: React.FC<{
                 overflow: "hidden",
                 position: "relative",
                 border: "2px solid var(--border-strong)",
-                boxShadow: "0 22px 48px rgba(0,0,0,0.48)",
+                boxShadow: "var(--phone-shadow)",
+                marginBottom: 4,
                 ...(draft.layoutArchitecture === "dark-spotlight"
                   ? {
                       background:
@@ -1779,6 +1793,501 @@ export const BrandsView: React.FC<{
                     </div>
                   )}
                 </>
+              ) : draft.layoutArchitecture === "lime-kinetic" ? (
+                <>
+                  {/* Dark Emerald + Electric Lime 2.5D Live Preview */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background:
+                        "radial-gradient(ellipse 85% 60% at 50% 15%, #132A1B 0%, #09130D 65%, #050A07 100%)",
+                    }}
+                  />
+                  <svg
+                    width="262"
+                    height="466"
+                    viewBox="0 0 262 466"
+                    style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: 0.7 }}
+                  >
+                    <path
+                      d="M -16 140 Q 131 68 278 160"
+                      fill="none"
+                      stroke={draft.colors.accent}
+                      strokeWidth="2.5"
+                    />
+                  </svg>
+
+                  {previewMode === "split-flow" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 40,
+                        left: 14,
+                        right: 14,
+                        borderRadius: 12,
+                        backgroundColor: "rgba(13,25,17,0.92)",
+                        border: `1.5px solid ${draft.colors.accent}`,
+                        padding: "10px 11px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 10, fontWeight: 800, color: "#fff" }}>● Timeline</span>
+                        <span style={{ fontSize: 8, fontFamily: "monospace", color: draft.colors.accent }}>00:00:03</span>
+                      </div>
+                      {["T1 Hook", "V2 B-roll", "V1 A-roll"].map((tr, i) => (
+                        <div key={tr} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 7.5, color: "#98B3A0", width: 38 }}>{tr}</span>
+                          <div
+                            style={{
+                              flex: 1,
+                              height: 16,
+                              borderRadius: 4,
+                              marginLeft: i * 10,
+                              backgroundColor: i === 0 ? draft.colors.accent : "rgba(114,240,62,0.18)",
+                              border: `1px solid ${draft.colors.surfaceBorder}`,
+                              color: i === 0 ? "#0A110C" : "#fff",
+                              fontSize: 7.5,
+                              fontWeight: 800,
+                              display: "flex",
+                              alignItems: "center",
+                              paddingLeft: 6,
+                            }}
+                          >
+                            {i === 0 ? "Storyboard" : i === 1 ? "Cutaway" : "Talking Head"}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {previewMode === "full-card" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 52,
+                        left: 14,
+                        right: 14,
+                        textAlign: "center",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 6,
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ fontFamily: displayFontCss, fontSize: 18, fontWeight: 900, color: "#fff" }}>
+                        Editing Bukan
+                      </div>
+                      <span
+                        style={{
+                          padding: "4px 12px",
+                          borderRadius: 999,
+                          backgroundColor: draft.colors.accent,
+                          color: draft.colors.accentText,
+                          fontSize: 12,
+                          fontWeight: 900,
+                        }}
+                      >
+                        banyak efek
+                      </span>
+                    </div>
+                  )}
+
+                  {previewMode === "metric" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 48,
+                        left: 18,
+                        right: 18,
+                        borderRadius: 14,
+                        backgroundColor: "rgba(13,25,17,0.92)",
+                        border: `1.5px solid ${draft.colors.accent}`,
+                        padding: "12px 14px",
+                        textAlign: "center",
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ fontSize: 8.5, fontWeight: 800, color: "#98B3A0" }}>RATING</div>
+                      <div style={{ fontSize: 14, color: draft.colors.accent, margin: "4px 0" }}>★★★★★</div>
+                      <div style={{ fontFamily: displayFontCss, fontSize: 26, fontWeight: 900, color: "#fff" }}>
+                        10<span style={{ color: draft.colors.accent }}>/10</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {previewMode === "compare" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 46,
+                        left: 14,
+                        right: 14,
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr",
+                        gap: 8,
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ borderRadius: 10, backgroundColor: "rgba(13,25,17,0.9)", border: "1px solid rgba(255,255,255,0.2)", padding: "12px 8px", textAlign: "center" }}>
+                        <div style={{ fontSize: 8, fontWeight: 800, color: "#98B3A0" }}>DRAFT</div>
+                        <div style={{ fontSize: 10.5, fontWeight: 800, color: "#fff", marginTop: 4 }}>Sketsa Awal</div>
+                      </div>
+                      <div style={{ borderRadius: 10, backgroundColor: "#F6FFF2", border: `1.5px solid ${draft.colors.accent}`, padding: "12px 8px", textAlign: "center" }}>
+                        <div style={{ fontSize: 8, fontWeight: 900, color: "#0A130D" }}>✨ HASIL AI</div>
+                        <div style={{ fontSize: 10.5, fontWeight: 900, color: "#0A130D", marginTop: 4 }}>Rapi &amp; Tegas</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Talking Head Frame */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 14,
+                      right: 14,
+                      bottom: 92,
+                      height: 122,
+                      borderRadius: 12,
+                      border: `1.5px solid ${draft.colors.accent}`,
+                      background: "radial-gradient(circle at 50% 42%, #24402e 0%, #0c1710 85%)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "rgba(255,255,255,0.45)",
+                      fontSize: 8.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    TALKING HEAD 2.5D
+                  </div>
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 36,
+                      left: 14,
+                      right: 14,
+                      textAlign: "center",
+                      fontFamily: displayFontCss,
+                      fontSize: 13.5,
+                      fontWeight: 800,
+                      color: "#fff",
+                    }}
+                  >
+                    video raw <span style={{ color: draft.colors.accent }}>tersusun rapi</span>
+                  </div>
+                </>
+              ) : draft.layoutArchitecture === "saas-studio" ? (
+                <>
+                  {/* Bright White SaaS Dashboard Live Preview */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      backgroundColor: "#FFFFFF",
+                      backgroundImage: "linear-gradient(to right, rgba(17,24,39,0.05) 1px, transparent 1px)",
+                      backgroundSize: "65px 100%",
+                    }}
+                  />
+                  {/* Mini SaaS Top Bar */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: 34,
+                      left: 12,
+                      right: 12,
+                      padding: "6px 8px",
+                      borderRadius: 9,
+                      backgroundColor: "#FFFFFF",
+                      border: "1px solid rgba(17,24,39,0.1)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      boxShadow: "0 4px 12px rgba(15,23,42,0.06)",
+                    }}
+                  >
+                    <span style={{ fontSize: 9, fontWeight: 800, color: "#111827" }}>● Konten Saya</span>
+                    <span style={{ fontSize: 7.5, fontWeight: 800, backgroundColor: draft.colors.accent, color: "#fff", padding: "2px 7px", borderRadius: 999 }}>
+                      + Baru
+                    </span>
+                  </div>
+
+                  {previewMode === "split-flow" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 72,
+                        left: 12,
+                        right: 12,
+                        display: "grid",
+                        gridTemplateColumns: "repeat(3, 1fr)",
+                        gap: 6,
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      {[
+                        { tag: "HARI 1", bg: "#FDECEC", bd: "#F5B7B1", title: "Draft" },
+                        { tag: "HARI 2", bg: "#FDF2E3", bd: "#F3CFA4", title: "Refined" },
+                        { tag: "HARI 3", bg: "#E8F8EC", bd: draft.colors.accent, title: "SaaS Pro" },
+                      ].map((c) => (
+                        <div
+                          key={c.tag}
+                          style={{
+                            borderRadius: 9,
+                            backgroundColor: c.bg,
+                            border: `1.5px solid ${c.bd}`,
+                            padding: "8px 5px",
+                            textAlign: "center",
+                            minHeight: 112,
+                            display: "flex",
+                            flexDirection: "column",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <div style={{ fontSize: 7, fontWeight: 800, color: "#6B7280" }}>{c.tag}</div>
+                          <div style={{ backgroundColor: "#fff", borderRadius: 6, padding: "8px 4px", fontSize: 8.5, fontWeight: 800, color: "#111827" }}>
+                            {c.title}
+                          </div>
+                          <div style={{ fontSize: 7, fontWeight: 700, color: "#15803D" }}>● Ready</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {previewMode === "full-card" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 86,
+                        left: 14,
+                        right: 14,
+                        textAlign: "center",
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ fontFamily: displayFontCss, fontSize: 16, fontWeight: 900, color: "#111827" }}>
+                        Semua Video Diedit
+                      </div>
+                      <span style={{ display: "inline-block", marginTop: 6, padding: "3px 10px", borderRadius: 999, backgroundColor: draft.colors.accent, color: "#fff", fontSize: 11, fontWeight: 800 }}>
+                        SaaS Style
+                      </span>
+                    </div>
+                  )}
+
+                  {previewMode === "metric" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 80,
+                        left: 14,
+                        right: 14,
+                        borderRadius: 12,
+                        backgroundColor: "#EEF2FF",
+                        border: "1px solid #C7D2FE",
+                        padding: "12px 14px",
+                        textAlign: "center",
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ fontFamily: displayFontCss, fontSize: 24, fontWeight: 900, color: "#111827" }}>
+                        4 <span style={{ color: draft.colors.accent }}>Video</span>
+                      </div>
+                      <div style={{ fontSize: 9, fontWeight: 700, color: "#4338CA", marginTop: 2 }}>
+                        Dalam 4 Hari Otomatis
+                      </div>
+                    </div>
+                  )}
+
+                  {previewMode === "compare" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 80,
+                        left: 12,
+                        right: 12,
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr",
+                        gap: 6,
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ borderRadius: 10, backgroundColor: "#FDECEC", border: "1.5px solid #F5B7B1", padding: 9 }}>
+                        <div style={{ fontSize: 7.5, fontWeight: 800, color: "#DC2626" }}>⚠ KAKU</div>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#111827", marginTop: 4 }}>Teks Biasa</div>
+                      </div>
+                      <div style={{ borderRadius: 10, backgroundColor: "#E8F8EC", border: `1.5px solid ${draft.colors.accent}`, padding: 9 }}>
+                        <div style={{ fontSize: 7.5, fontWeight: 800, color: "#15803D" }}>✓ HALUS</div>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#111827", marginTop: 4 }}>SaaS UI Pro</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Nested Rounded Video Card */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 18,
+                      right: 18,
+                      bottom: 84,
+                      height: 112,
+                      borderRadius: 12,
+                      border: "1.5px solid rgba(17,24,39,0.12)",
+                      boxShadow: "0 8px 20px rgba(15,23,42,0.12)",
+                      background: "radial-gradient(circle at 50% 42%, #334155 0%, #0f172a 85%)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "rgba(255,255,255,0.48)",
+                      fontSize: 8.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    VIDEO IN SAAS CARD
+                  </div>
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 34,
+                      left: 14,
+                      right: 14,
+                      textAlign: "center",
+                      fontFamily: displayFontCss,
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: "#111827",
+                    }}
+                  >
+                    Clean <span style={{ color: draft.colors.accent }}>SaaS motion</span>
+                  </div>
+                </>
+              ) : draft.layoutArchitecture === "apple-keynote" ? (
+                <>
+                  {/* Apple Dark Keynote Live Preview */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background:
+                        "radial-gradient(ellipse 82% 48% at 50% 18%, rgba(10,132,255,0.22) 0%, rgba(6,24,43,0.58) 45%, #03060B 82%)",
+                    }}
+                  />
+                  {/* Centered Keynote Step Header */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: 56,
+                      left: 16,
+                      right: 16,
+                      textAlign: "center",
+                      animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                    }}
+                  >
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                      <span style={{ padding: "2px 7px", borderRadius: 999, backgroundColor: draft.colors.accent, color: "#fff", fontSize: 8.5, fontWeight: 800 }}>
+                        01
+                      </span>
+                      <span style={{ fontSize: 9.5, color: "#D8DCE3", fontWeight: 600 }}>Aturan Jelas</span>
+                    </div>
+                    <div style={{ fontFamily: displayFontCss, fontSize: 20, fontWeight: 900, color: draft.colors.accent, letterSpacing: "-0.03em" }}>
+                      {previewMode === "compare"
+                        ? "Larangan"
+                        : previewMode === "metric"
+                          ? "3 Opsi"
+                          : previewMode === "full-card"
+                            ? "Ngeditin"
+                            : "Aturan"}
+                    </div>
+                  </div>
+
+                  {/* Center Hairline Slate Card */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: 142,
+                      left: 16,
+                      right: 16,
+                      borderRadius: 14,
+                      backgroundColor: "#12151C",
+                      border: "1px solid rgba(255,255,255,0.12)",
+                      padding: "14px 14px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                      animation: `previewCardIn ${reg.durMs}ms ${reg.curve} 80ms both`,
+                    }}
+                  >
+                    {previewMode === "compare" ? (
+                      <>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ width: 16, height: 16, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.12)", color: "#8E96A4", fontSize: 10, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>×</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: "#C4CBD6" }}>Efek norak</span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ width: 16, height: 16, borderRadius: 999, backgroundColor: draft.colors.accent, color: "#fff", fontSize: 9.5, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>✓</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 800, color: "#fff" }}>Minimalis 2 warna</span>
+                        </div>
+                      </>
+                    ) : previewMode === "metric" ? (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+                        {["A", "B", "C"].map((l, i) => (
+                          <div
+                            key={l}
+                            style={{
+                              borderRadius: 8,
+                              padding: "12px 4px",
+                              textAlign: "center",
+                              backgroundColor: i === 1 ? "rgba(10,132,255,0.18)" : "rgba(255,255,255,0.03)",
+                              border: i === 1 ? `1.5px solid ${draft.colors.accent}` : "1px solid rgba(255,255,255,0.08)",
+                              color: i === 1 ? "#fff" : "#8E96A4",
+                              fontSize: 10,
+                              fontWeight: 800,
+                            }}
+                          >
+                            {l}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <span style={{ fontSize: 7.5, fontWeight: 800, letterSpacing: "0.12em", color: "#8E96A4" }}>ATURAN</span>
+                          <div style={{ display: "flex", gap: 3 }}>
+                            <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: draft.colors.accent }} />
+                            <span style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: "#fff" }} />
+                          </div>
+                        </div>
+                        {["Maksimal 2 warna", "Font bersih SF Pro"].map((r) => (
+                          <div key={r} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <span style={{ width: 15, height: 15, borderRadius: 999, backgroundColor: draft.colors.accent, color: "#fff", fontSize: 9, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>✓</span>
+                            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#fff" }}>{r}</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Calm Lower-Third Plain White Caption */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 92,
+                      left: 16,
+                      right: 16,
+                      textAlign: "center",
+                      fontFamily: displayFontCss,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    animasi halus &amp; bersih
+                  </div>
+                </>
               ) : draft.layoutArchitecture === "motion-canvas" ? (
                 <>
                   {/* Mode 1: Tall 3-Column Vertical Board (Full-Screen Cutaway) */}
@@ -2709,12 +3218,33 @@ export const BrandsView: React.FC<{
                         ["metric", "Visual Math"],
                         ["compare", "Toggle ✓"],
                       ] as const)
-                    : ([
-                        ["split-flow", "Split Flow"],
-                        ["full-card", "Full + Card"],
-                        ["metric", "Metric"],
-                        ["compare", "Compare"],
-                      ] as const)
+                    : draft.layoutArchitecture === "lime-kinetic"
+                      ? ([
+                          ["split-flow", "NLE Timeline"],
+                          ["full-card", "Lime Pill"],
+                          ["metric", "5★ Rating"],
+                          ["compare", "Draft vs AI"],
+                        ] as const)
+                      : draft.layoutArchitecture === "saas-studio"
+                        ? ([
+                            ["split-flow", "SaaS Grid"],
+                            ["full-card", "SaaS Hero"],
+                            ["metric", "KPI Card"],
+                            ["compare", "Alert vs ✓"],
+                          ] as const)
+                        : draft.layoutArchitecture === "apple-keynote"
+                          ? ([
+                              ["split-flow", "Checklist"],
+                              ["full-card", "Keynote Hook"],
+                              ["metric", "3 Opsi A/B/C"],
+                              ["compare", "Do / Don't"],
+                            ] as const)
+                          : ([
+                              ["split-flow", "Split Flow"],
+                              ["full-card", "Full + Card"],
+                              ["metric", "Metric"],
+                              ["compare", "Compare"],
+                            ] as const)
               ).map(([id, label]) => (
                 <button
                   key={id}

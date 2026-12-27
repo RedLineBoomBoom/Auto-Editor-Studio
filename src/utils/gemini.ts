@@ -48,6 +48,9 @@ const FALLBACK_MODELS = [
   "gemini-3.1-flash-lite",
 ];
 
+// Avoid re-hitting a quota-exhausted model on every call during multi-clip runs
+const modelCooldownUntil = new Map<string, number>();
+
 export async function generateStructuredJson<T>(opts: {
   model?: string;
   systemInstruction: string;
@@ -58,10 +61,13 @@ export async function generateStructuredJson<T>(opts: {
   const cfg = getAppConfig();
   const client = createGeminiClient();
   const primaryModel = opts.model ?? cfg.geminiDirectorModel;
-  const candidateModels = [
+  const allCandidates = [
     primaryModel,
     ...FALLBACK_MODELS.filter((m) => m !== primaryModel),
   ];
+  const now = Date.now();
+  const fresh = allCandidates.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now);
+  const candidateModels = fresh.length > 0 ? fresh : allCandidates;
 
   const inputParts: Array<Record<string, unknown>> = [];
   if (opts.images && opts.images.length > 0) {
@@ -105,7 +111,8 @@ export async function generateStructuredJson<T>(opts: {
         msg.includes("RESOURCE_EXHAUSTED") ||
         msg.includes("quota");
       if (isQuota) {
-        console.warn(`[gemini] ${model} hit 429 quota, trying next model...`);
+        modelCooldownUntil.set(model, Date.now() + 5 * 60_000);
+        console.warn(`[gemini] ${model} hit 429 quota, cooling down 5m and trying next model...`);
         continue;
       }
       throw err;

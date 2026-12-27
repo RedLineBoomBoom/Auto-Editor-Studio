@@ -1255,6 +1255,9 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
               <option value="sketch-board">Sketch Board Editorial</option>
               <option value="dome-infographic">Dome Arch Infographic</option>
               <option value="data-cards">Data Cards &amp; Visual Math</option>
+              <option value="lime-kinetic">Emerald Lime 2.5D</option>
+              <option value="saas-studio">White SaaS Dashboard</option>
+              <option value="apple-keynote">Apple Dark Keynote</option>
               <option value="editorial-split">Editorial Split Variatif</option>
             </select>
           </div>

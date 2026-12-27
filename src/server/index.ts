@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
+import type { AutoBRollMode } from "../pipeline/autoBroll.js";
 import {
   generateBuiltInMicroSfx,
   listCustomSfxForCategory,
@@ -10,17 +11,20 @@ import {
 import { BrandKitSchema } from "../schema/brand.js";
 import { ExportOptionsSchema } from "../schema/export.js";
 import {
+  ASPECT_RATIO_DIMENSIONS,
   TimelineEDLSchema,
   type BatchDiversityMode,
   type EditingStyle,
+  type OutputAspectRatio,
 } from "../schema/timeline.js";
 import {
   ASSETS_DIR,
+  DEFAULT_PROJECTS_DIR,
   PRESETS_DIR,
-  PROJECTS_DIR,
   ROOT_DIR,
   ensureDir,
   getAppConfig,
+  getProjectsDir,
   listBrandIds,
   loadBrandKit,
 } from "../utils/config.js";
@@ -35,6 +39,16 @@ import { jobManager } from "./jobs.js";
 
 const PORT = Number(process.env.AUTO_EDITOR_PORT ?? 4321);
 const ENV_PATH = path.join(ROOT_DIR, ".env");
+
+// Keep Remotion & FFmpeg temporary render artifacts on the workspace/output drive
+// (avoids Windows C:\Temp space exhaustion or premature Temp folder cleanup).
+try {
+  const renderTmpDir = ensureDir(path.join(ROOT_DIR, ".remotion-tmp"));
+  process.env.TEMP = renderTmpDir;
+  process.env.TMP = renderTmpDir;
+} catch {
+  // fall back to system TEMP if workspace is read-only
+}
 
 const SFX_CATEGORIES = [
   "soft_pop",
@@ -75,11 +89,30 @@ function resolveUniqueProjectId(baseRaw: string, clipStart?: string): string {
 
   let candidate = base;
   let counter = 2;
-  while (fs.existsSync(path.join(PROJECTS_DIR, candidate))) {
+  const projectsDir = getProjectsDir();
+  while (fs.existsSync(path.join(projectsDir, candidate))) {
     candidate = `${base}-${counter}`;
     counter++;
   }
   return candidate;
+}
+
+/**
+ * Safely move an uploaded file across folders or drives (handles EXDEV when
+ * user sets a custom output folder on another drive like C:\ or E:\).
+ */
+function moveFileSafe(srcPath: string, destPath: string) {
+  try {
+    fs.renameSync(srcPath, destPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "EXDEV") {
+      fs.copyFileSync(srcPath, destPath);
+      fs.rmSync(srcPath, { force: true });
+    } else {
+      throw err;
+    }
+  }
 }
 
 function isInsideDir(baseDir: string, targetPath: string): boolean {
@@ -174,8 +207,8 @@ function upsertEnvFile(updates: Record<string, string>) {
 const app = express();
 app.use(express.json({ limit: "10mb" }));
 
-// Temporary upload staging directory
-const uploadTempDir = ensureDir(path.join(PROJECTS_DIR, ".uploads_tmp"));
+// Temporary upload staging directory (always local to app root; moveFileSafe handles cross-drive output dirs)
+const uploadTempDir = ensureDir(path.join(DEFAULT_PROJECTS_DIR, ".uploads_tmp"));
 const upload = multer({
   dest: uploadTempDir,
   limits: { fileSize: 2 * 1024 * 1024 * 1024 }, // 2 GB max raw video
@@ -185,7 +218,7 @@ const upload = multer({
 // HEALTH & SETTINGS
 // =========================================================================
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, version: "0.2.0" });
+  res.json({ ok: true, version: "0.3.0" });
 });
 
 app.get("/api/settings", (_req, res) => {
@@ -196,45 +229,144 @@ app.get("/api/settings", (_req, res) => {
     hasGroqKey: Boolean(cfg.groqApiKey && !cfg.groqApiKey.includes("your_")),
     hasDeepgramKey: Boolean(cfg.deepgramApiKey),
     hasOpenaiKey: Boolean(cfg.openaiApiKey),
+    hasPexelsKey: Boolean(cfg.pexelsApiKey),
+    hasPixabayKey: Boolean(cfg.pixabayApiKey),
     sttProvider: cfg.sttProvider,
     geminiDirectorModel: cfg.geminiDirectorModel,
     geminiVisionModel: cfg.geminiVisionModel,
     geminiImageModel: cfg.geminiImageModel,
+    geminiVideoModel: cfg.geminiVideoModel,
     groqSttModel: cfg.groqSttModel,
     ffmpegEncoder: cfg.ffmpegEncoder,
     perfMode: hardware.mode,
     hardware,
+    outputDir: cfg.outputDir,
+    defaultOutputDir: cfg.defaultOutputDir,
   });
 });
 
 app.post("/api/settings", (req, res) => {
-  const body = req.body as Record<string, string | undefined>;
-  const updates: Record<string, string> = {};
+  try {
+    const body = req.body as Record<string, string | undefined>;
+    const updates: Record<string, string> = {};
 
-  const mapFields: Array<[string, string, boolean]> = [
-    ["geminiApiKey", "GEMINI_API_KEY", true],
-    ["groqApiKey", "GROQ_API_KEY", true],
-    ["deepgramApiKey", "DEEPGRAM_API_KEY", true],
-    ["openaiApiKey", "OPENAI_API_KEY", true],
-    ["sttProvider", "STT_PROVIDER", false],
-    ["geminiDirectorModel", "GEMINI_DIRECTOR_MODEL", false],
-    ["geminiVisionModel", "GEMINI_VISION_MODEL", false],
-    ["geminiImageModel", "GEMINI_IMAGE_MODEL", false],
-    ["groqSttModel", "GROQ_STT_MODEL", false],
-    ["ffmpegEncoder", "FFMPEG_ENCODER", false],
-    ["perfMode", "AUTO_EDITOR_PERF_MODE", false],
-  ];
+    const mapFields: Array<[string, string, boolean]> = [
+      ["geminiApiKey", "GEMINI_API_KEY", true],
+      ["groqApiKey", "GROQ_API_KEY", true],
+      ["deepgramApiKey", "DEEPGRAM_API_KEY", true],
+      ["openaiApiKey", "OPENAI_API_KEY", true],
+      ["pexelsApiKey", "PEXELS_API_KEY", true],
+      ["pixabayApiKey", "PIXABAY_API_KEY", true],
+      ["sttProvider", "STT_PROVIDER", false],
+      ["geminiDirectorModel", "GEMINI_DIRECTOR_MODEL", false],
+      ["geminiVisionModel", "GEMINI_VISION_MODEL", false],
+      ["geminiImageModel", "GEMINI_IMAGE_MODEL", false],
+      ["geminiVideoModel", "GEMINI_VIDEO_MODEL", false],
+      ["groqSttModel", "GROQ_STT_MODEL", false],
+      ["ffmpegEncoder", "FFMPEG_ENCODER", false],
+      ["perfMode", "AUTO_EDITOR_PERF_MODE", false],
+    ];
 
-  for (const [bodyKey, envKey, isSecret] of mapFields) {
-    const val = body[bodyKey];
-    if (typeof val === "string") {
-      if (isSecret && val.trim() === "") continue; // preserve existing secret
-      updates[envKey] = val.trim();
+    for (const [bodyKey, envKey, isSecret] of mapFields) {
+      const val = body[bodyKey];
+      if (typeof val === "string") {
+        if (isSecret && val.trim() === "") continue; // preserve existing secret
+        updates[envKey] = val.trim();
+      }
     }
-  }
 
-  upsertEnvFile(updates);
-  res.json({ ok: true });
+    if (typeof body.outputDir === "string") {
+      const trimmed = body.outputDir.trim();
+      if (!trimmed || path.resolve(trimmed).toLowerCase() === path.resolve(DEFAULT_PROJECTS_DIR).toLowerCase()) {
+        updates.PROJECTS_DIR = "";
+      } else {
+        const resolved = path.resolve(trimmed);
+        ensureDir(resolved);
+        updates.PROJECTS_DIR = resolved;
+      }
+    }
+
+    upsertEnvFile(updates);
+    if (updates.PROJECTS_DIR === "") {
+      delete process.env.PROJECTS_DIR;
+    }
+    res.json({
+      ok: true,
+      outputDir: getProjectsDir(),
+      defaultOutputDir: DEFAULT_PROJECTS_DIR,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : "Gagal menyimpan pengaturan / folder output tidak valid.",
+    });
+  }
+});
+
+app.post("/api/system/pick-folder", (req, res) => {
+  if (process.platform !== "win32") {
+    res.status(400).json({ error: "Folder picker is only supported on Windows." });
+    return;
+  }
+  const initialRaw = String(req.body?.initialDir ?? getProjectsDir()).trim();
+  const initialSafe = initialRaw.replace(/'/g, "''");
+  const psScript = [
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "$owner = New-Object System.Windows.Forms.Form",
+    "$owner.TopMost = $true",
+    "$owner.StartPosition = 'Manual'",
+    "$owner.Location = New-Object System.Drawing.Point(-32000, -32000)",
+    "$owner.Size = New-Object System.Drawing.Size(1, 1)",
+    "$owner.ShowInTaskbar = $false",
+    "$owner.Show()",
+    "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog",
+    "$dlg.Description = 'Pilih Folder Output Proyek Auto Editor Studio'",
+    "$dlg.ShowNewFolderButton = $true",
+    `if (Test-Path -LiteralPath '${initialSafe}') { $dlg.SelectedPath = '${initialSafe}' }`,
+    "$res = $dlg.ShowDialog($owner)",
+    "$owner.Close()",
+    "$owner.Dispose()",
+    "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Write-Output $dlg.SelectedPath }",
+  ].join("; ");
+
+  const child = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-STA", "-Command", psScript],
+    { windowsHide: true }
+  );
+
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d) => {
+    stdout += d.toString("utf-8");
+  });
+  child.stderr.on("data", (d) => {
+    stderr += d.toString("utf-8");
+  });
+  child.on("error", (err) => {
+    res.status(500).json({ error: err.message });
+  });
+  child.on("close", () => {
+    const picked = stdout.trim();
+    if (!picked && stderr.trim()) {
+      res.status(500).json({ error: stderr.trim() });
+      return;
+    }
+    res.json({ path: picked || null });
+  });
+});
+
+app.post("/api/system/open-output-folder", (req, res) => {
+  const custom = typeof req.body?.dir === "string" && req.body.dir.trim()
+    ? path.resolve(req.body.dir.trim())
+    : getProjectsDir();
+  ensureDir(custom);
+  if (process.platform === "win32") {
+    spawn("explorer.exe", [custom], { detached: true, stdio: "ignore" }).unref();
+  }
+  res.json({ ok: true, path: custom });
 });
 
 // =========================================================================
@@ -329,7 +461,7 @@ app.post("/api/assets/upload", upload.single("file"), (req, res) => {
   );
   const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]+/g, "_");
   const destPath = path.join(targetDir, safeName);
-  fs.renameSync(file.path, destPath);
+  moveFileSafe(file.path, destPath);
   res.json({ ok: true, fileName: safeName });
 });
 
@@ -430,15 +562,15 @@ function buildProjectSummary(
 }
 
 app.get("/api/projects", (_req, res) => {
-  ensureDir(PROJECTS_DIR);
+  const projectsDir = ensureDir(getProjectsDir());
   const dirs = fs
-    .readdirSync(PROJECTS_DIR, { withFileTypes: true })
+    .readdirSync(projectsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith("."));
 
   const projects: ReturnType<typeof buildProjectSummary>[] = [];
 
   for (const d of dirs) {
-    const folderPath = path.join(PROJECTS_DIR, d.name);
+    const folderPath = path.join(projectsDir, d.name);
     const clipsRoot = path.join(folderPath, "clips");
     const hasClipsGroup =
       fs.existsSync(clipsRoot) && fs.statSync(clipsRoot).isDirectory();
@@ -730,7 +862,7 @@ app.post(
       }
       const filename = `watermark_${Date.now()}${ext}`;
       const destPath = path.join(workDir, filename);
-      fs.renameSync(req.file.path, destPath);
+      moveFileSafe(req.file.path, destPath);
       const previewUrl = `/api/projects/${encodeURIComponent(paths.id)}/media/work/${encodeURIComponent(filename)}`;
       res.json({ ok: true, imagePath: destPath, previewUrl });
     } catch (err) {
@@ -1001,6 +1133,7 @@ app.post("/api/projects/:id/export", async (req, res) => {
 
 app.delete("/api/projects/:id", (req, res) => {
   const paths = resolveProjectPaths(req.params.id);
+  const projectsDir = getProjectsDir();
   if (paths.clipKey) {
     // Delete this clip's exported video(s) from shared outputDir + its clip workspace
     const tlPath = path.join(paths.dataDir, "timeline.json");
@@ -1011,7 +1144,7 @@ app.delete("/api/projects/:id", (req, res) => {
     for (const f of listProjectExportedFiles(paths.outputDir, stem)) {
       fs.rmSync(path.join(paths.outputDir, f.name), { force: true });
     }
-    if (isInsideDir(PROJECTS_DIR, paths.dataDir) && fs.existsSync(paths.dataDir)) {
+    if (isInsideDir(projectsDir, paths.dataDir) && fs.existsSync(paths.dataDir)) {
       fs.rmSync(paths.dataDir, { recursive: true, force: true });
     }
     // If no clips remain in parent folder, clean up the parent folder too
@@ -1022,13 +1155,13 @@ app.delete("/api/projects/:id", (req, res) => {
     if (
       remaining.length === 0 &&
       !fs.existsSync(path.join(paths.outputDir, "timeline.json")) &&
-      isInsideDir(PROJECTS_DIR, paths.outputDir)
+      isInsideDir(projectsDir, paths.outputDir)
     ) {
       fs.rmSync(paths.outputDir, { recursive: true, force: true });
     }
   } else {
-    const projectDir = path.resolve(PROJECTS_DIR, paths.folderId);
-    if (isInsideDir(PROJECTS_DIR, projectDir) && fs.existsSync(projectDir)) {
+    const projectDir = path.resolve(projectsDir, paths.folderId);
+    if (isInsideDir(projectsDir, projectDir) && fs.existsSync(projectDir)) {
       fs.rmSync(projectDir, { recursive: true, force: true });
     }
   }
@@ -1147,7 +1280,7 @@ app.post(
         ? String(req.body.clipStart)
         : undefined;
       const projectId = resolveUniqueProjectId(rawName, clipStartStr);
-      const projectDir = ensureDir(path.join(PROJECTS_DIR, projectId));
+      const projectDir = ensureDir(path.join(getProjectsDir(), projectId));
 
       const rawVideoPaths: string[] = [];
       videoFiles.forEach((vf, idx) => {
@@ -1157,7 +1290,7 @@ app.post(
             ? `input${videoExt}`
             : `input_${String(idx + 1).padStart(2, "0")}_${vf.originalname.replace(/[^a-zA-Z0-9._-]+/g, "_")}`;
         const dest = path.join(projectDir, fileName);
-        fs.renameSync(vf.path, dest);
+        moveFileSafe(vf.path, dest);
         rawVideoPaths.push(dest);
       });
       const rawVideoPath = rawVideoPaths[0];
@@ -1171,7 +1304,7 @@ app.post(
         brollDir = ensureDir(path.join(projectDir, "broll"));
         for (const bf of files.broll) {
           const safe = bf.originalname.replace(/[^a-zA-Z0-9._-]+/g, "_");
-          fs.renameSync(bf.path, path.join(brollDir, safe));
+          moveFileSafe(bf.path, path.join(brollDir, safe));
         }
       }
 
@@ -1180,7 +1313,7 @@ app.post(
         const bf = files.bgm[0];
         const safe = bf.originalname.replace(/[^a-zA-Z0-9._-]+/g, "_");
         bgmPath = path.join(projectDir, safe);
-        fs.renameSync(bf.path, bgmPath);
+        moveFileSafe(bf.path, bgmPath);
       }
 
       const exportOptions = ExportOptionsSchema.parse({
@@ -1200,6 +1333,9 @@ app.post(
         "sketch-board",
         "dome-infographic",
         "data-cards",
+        "lime-kinetic",
+        "saas-studio",
+        "apple-keynote",
         "auto-mix",
       ]);
       const rawStyle = String(req.body.editingStyle ?? "brand-default");
@@ -1221,6 +1357,26 @@ app.post(
           ? rawDiversity
           : "composition-variants";
 
+      const rawBrollMode = String(req.body.autoBrollMode ?? "off");
+      const autoBrollMode: AutoBRollMode =
+        rawBrollMode === "hybrid" ||
+        rawBrollMode === "stock" ||
+        rawBrollMode === "ai-motion" ||
+        rawBrollMode === "ai-video"
+          ? rawBrollMode
+          : "off";
+      const autoBrollCount = req.body.autoBrollCount
+        ? Math.max(1, Math.min(5, Number(req.body.autoBrollCount) || 3))
+        : 3;
+
+      const rawRatio = String(req.body.aspectRatio ?? "9:16");
+      const aspectRatio: OutputAspectRatio =
+        rawRatio === "4:5" || rawRatio === "1:1" || rawRatio === "16:9"
+          ? rawRatio
+          : "9:16";
+      const { width: outputWidth, height: outputHeight } =
+        ASPECT_RATIO_DIMENSIONS[aspectRatio];
+
       const job = jobManager.startFullPipeline({
         projectId,
         brandId,
@@ -1229,6 +1385,10 @@ app.post(
         youtubeUrls,
         youtubeMaxHeight,
         brollDir,
+        autoBrollMode,
+        autoBrollCount,
+        outputWidth,
+        outputHeight,
         bgmPath,
         clipStart: req.body.clipStart ? String(req.body.clipStart) : undefined,
         clipEnd: req.body.clipEnd ? String(req.body.clipEnd) : undefined,

@@ -11,7 +11,11 @@ import type { BrandKit } from "../schema/brand.js";
 import type { TimelineEDL } from "../schema/timeline.js";
 import { MixedTypographyCaptions } from "./components/MixedTypographyCaptions.js";
 import { MotionGraphicsLayer } from "./components/MotionGraphics.js";
-import { VideoStage, computeSplitMorph } from "./components/VideoStage.js";
+import {
+  VideoStage,
+  computeGraphicPresence,
+  computeSplitMorph,
+} from "./components/VideoStage.js";
 import { resolveBrandFonts } from "./theme/fonts.js";
 import { CURVES, SAFE_ZONE, getRegisterMotion } from "./theme/motion.js";
 import {
@@ -31,8 +35,10 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
   playAudioInPreview = true,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames, width: compW, height: compH } = useVideoConfig();
   const nowSec = frame / fps;
+  const isVertical916 = compW === 1080 && compH === 1920;
+  const isLandscape = compW > compH;
 
   // Coordinated cinematic outro fade on all overlays during the final 0.50s of the video
   const outroFrames = Math.round(0.5 * fps);
@@ -57,7 +63,7 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
     foundIdx !== -1 ? foundIdx : Math.max(0, timeline.scenes.length - 1);
   const activeScene = timeline.scenes[activeSceneIndex];
 
-  const splitMorph = computeSplitMorph({
+  const rawSplitMorph = computeSplitMorph({
     scenes: timeline.scenes,
     activeSceneIndex,
     frame,
@@ -65,12 +71,20 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
     ease: motion.layoutSwitch,
   });
 
-  const isSplit = splitMorph > 0.5;
   const effectiveStyle = resolveSceneEffectiveStyle(
     timeline,
     brand,
     activeSceneIndex
   );
+  // Whenever NO motion graphic is active on screen (gaps between graphics or plain monologue),
+  // automatically zoom smoothly back into FULL-FRAME MONOLOGUE instead of showing empty top space!
+  const graphicPresence = computeGraphicPresence(timeline.graphics, nowSec);
+  const splitMorph =
+    effectiveStyle === "dark-spotlight"
+      ? graphicPresence
+      : rawSplitMorph * graphicPresence;
+
+  const isSplit = splitMorph > 0.5;
   const variation = resolveVariationProfile(
     timeline.variationSeed,
     timeline.styleMode,
@@ -109,16 +123,60 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
       <AbsoluteFill
         style={{ opacity: outroFade, pointerEvents: "none", zIndex: 20 }}
       >
-        {/* Alive Curated Motion Graphics Layer */}
-        <MotionGraphicsLayer
-          graphics={timeline.graphics}
-          activeScene={activeScene}
-          brand={brand}
-          displayFamily={displayFamily}
-          serifFamily={serifFamily}
-          effectiveStyle={effectiveStyle}
-          variation={variation}
-        />
+        {/* Alive Curated Motion Graphics Layer — scales proportionally on 4:5, 1:1, & 16:9! */}
+        {isVertical916 ? (
+          <MotionGraphicsLayer
+            graphics={timeline.graphics}
+            activeScene={activeScene}
+            brand={brand}
+            displayFamily={displayFamily}
+            serifFamily={serifFamily}
+            effectiveStyle={effectiveStyle}
+            variation={variation}
+          />
+        ) : (() => {
+          // On 16:9 landscape: side-by-side left half during split scenes, or centered during full-frame hook/keynote
+          const useSideBySide =
+            isLandscape &&
+            isSplit &&
+            effectiveStyle !== "apple-keynote" &&
+            effectiveStyle !== "dark-spotlight";
+          const gfxScale = isLandscape
+            ? useSideBySide
+              ? 0.8
+              : 0.72
+            : Math.max(0.58, Math.min(0.82, compH / 1920 + 0.06));
+          const stageLeft = useSideBySide
+            ? Math.round(compW * 0.26 - 540 * gfxScale)
+            : Math.round((compW - 1080 * gfxScale) / 2);
+          const stageTop = isLandscape
+            ? Math.round(useSideBySide ? -36 : -64)
+            : Math.round(compH <= 1080 ? -42 : -22);
+          return (
+            <div
+              style={{
+                position: "absolute",
+                left: stageLeft,
+                top: stageTop,
+                width: 1080,
+                height: 1920,
+                transform: `scale(${gfxScale.toFixed(3)})`,
+                transformOrigin: "top left",
+                pointerEvents: "none",
+              }}
+            >
+              <MotionGraphicsLayer
+                graphics={timeline.graphics}
+                activeScene={activeScene}
+                brand={brand}
+                displayFamily={displayFamily}
+                serifFamily={serifFamily}
+                effectiveStyle={effectiveStyle}
+                variation={variation}
+              />
+            </div>
+          );
+        })()}
 
         {/* Bold Safe-Zone Mixed Typography Captions */}
         <MixedTypographyCaptions

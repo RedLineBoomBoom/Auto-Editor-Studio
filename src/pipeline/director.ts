@@ -1,3 +1,4 @@
+import path from "node:path";
 import { z } from "zod";
 import { AVAILABLE_ICON_NAMES } from "../remotion/components/IconGlyph.js";
 import type { BrandKit } from "../schema/brand.js";
@@ -823,6 +824,8 @@ export async function directTimeline(opts: {
   variationSeed?: number;
   variantSlot?: number;
   clipTitle?: string;
+  outputWidth?: number;
+  outputHeight?: number;
 }): Promise<TimelineEDL> {
   const cfg = getAppConfig();
   const styleMode = opts.styleMode ?? "static";
@@ -874,7 +877,11 @@ export async function directTimeline(opts: {
       ? opts.brollClips
           .map(
             (b) =>
-              `- id: "${b.id}" (${b.durationSec}s) | summary: ${b.summary} | tags: ${b.tags.join(", ")}`
+              `- id: "${b.id}" (${b.durationSec}s${
+                b.suggestedStartSec != null && b.suggestedEndSec != null
+                  ? `, RECOMMENDED WINDOW: ${b.suggestedStartSec.toFixed(1)}s–${b.suggestedEndSec.toFixed(1)}s`
+                  : ""
+              }${b.suggestedLabel ? `, suggestedLabel: "${b.suggestedLabel}"` : ""}) | summary: ${b.summary} | tags: ${b.tags.join(", ")}`
           )
           .join("\n")
       : "None provided (use talking-head and editorial-split scenes only).";
@@ -909,6 +916,21 @@ ${
   opts.brand.layoutArchitecture === "data-cards" ||
   editingStyle === "data-cards"
     ? `- SPECIAL DATA-CARDS & VISUAL MATH STYLE: Open the hook with a punchy "keyword-callout" (renders 3 floating rounded-square trigger icon cards across the upper third). During "editorial-split" scenes, use "process-flow" (renders a Segmented Bar-Meter matrix card comparing levels/tiers), "comparison-card" (renders an interactive UI Selection Toggle with a green checkmark on the winning right option), and "animated-metric" (renders a FULL-SCREEN visual math / multiplier breakdown stack!).`
+    : ""
+}${
+  opts.brand.layoutArchitecture === "lime-kinetic" ||
+  editingStyle === "lime-kinetic"
+    ? `- SPECIAL EMERALD LIME 2.5D STYLE: Fast, rhythmic 2.5D UI storytelling on a dark forest-emerald canvas with electric lime accents. Favor "keyword-callout" (bold white headline + electric lime pill badge + floating orbs), "process-flow" (renders a sleek dark NLE Timeline UI card with sweeping lime playhead), "comparison-card" (side-by-side tall rounded comparison cards with floating white/lime top tabs), "floating-insight" (audience status card with overlapping avatars & checkmark pill), and "animated-metric" (5-star lime rating & progress bar card).`
+    : ""
+}${
+  opts.brand.layoutArchitecture === "saas-studio" ||
+  editingStyle === "saas-studio"
+    ? `- SPECIAL WHITE SAAS DASHBOARD STYLE: High-contrast switch between dark studio talking-head and a crisp bright-white SaaS web-app canvas (Notion/Linear/Cal.com aesthetic). Favor "process-flow" (renders a 3-4 column pastel-coded SaaS calendar/board grid with active focus sweep), "comparison-card" (blush alert card vs. mint emerald verified card), "animated-metric" (mini-calendar + lavender KPI stat card), and "cta-prompt" (glassmorphic Follow/Action pill with animated cursor click).`
+    : ""
+}${
+  opts.brand.layoutArchitecture === "apple-keynote" ||
+  editingStyle === "apple-keynote"
+    ? `- SPECIAL APPLE DARK KEYNOTE STYLE: Calm, minimalist iOS/Keynote dark-mode slides with strict 2-color discipline (pure white + electric system blue on near-black radial navy glow). During "editorial-split" scenes the speaker cuts cleanly to a full-screen 3-zone dark slide with 1 focused UI module: "process-flow" (numbered checklist card with blue circular checkmarks), "comparison-card" (paired Do/Don't × vs ✓ card), "chat-sequence" (authentic dark iMessage prompt/response bubbles), and "animated-metric" (3-column A/B/C preview comparison strip). Keep pacing calm (3.5-5s per card) and zero clutter.`
     : ""
 }
 
@@ -986,7 +1008,77 @@ Return the structured JSON director plan now.`;
     opts.transcript.fullText
   );
   // Guarantee zero empty editorial-split canvas voids!
-  const scenes = alignSplitScenesToGraphics(rawScenes, graphics, opts.durationSec);
+  let scenes = alignSplitScenesToGraphics(rawScenes, graphics, opts.durationSec);
+
+  // Guarantee AI Auto B-Roll clips with planned windows are actually placed cleanly on the timeline
+  const autoBrollClips = opts.brollClips.filter(
+    (b) =>
+      b.suggestedStartSec != null &&
+      b.suggestedEndSec != null &&
+      b.suggestedEndSec > b.suggestedStartSec + 1.5
+  );
+  if (autoBrollClips.length > 0) {
+    const usedPaths = new Set(
+      scenes
+        .filter((sc) => sc.layout === "broll-cutaway" && sc.brollPath)
+        .map((sc) => path.resolve(sc.brollPath!))
+    );
+    for (const clip of autoBrollClips) {
+      if (usedPaths.has(path.resolve(clip.filePath))) continue;
+      const bStart = Math.max(3.5, clip.suggestedStartSec!);
+      const bEnd = Math.min(opts.durationSec - 1.5, clip.suggestedEndSec!);
+      if (bEnd - bStart < 2.0) continue;
+
+      // Splice this B-roll window cleanly into existing scenes
+      const nextScenes: SceneSegment[] = [];
+      let inserted = false;
+      for (const sc of scenes) {
+        if (sc.endSec <= bStart + 0.05 || sc.startSec >= bEnd - 0.05) {
+          nextScenes.push(sc);
+          continue;
+        }
+        if (sc.startSec < bStart - 0.1) {
+          nextScenes.push({ ...sc, endSec: Number(bStart.toFixed(2)) });
+        }
+        if (!inserted) {
+          nextScenes.push({
+            id: `scene-broll-${clip.id}`,
+            startSec: Number(bStart.toFixed(2)),
+            endSec: Number(bEnd.toFixed(2)),
+            layout: "broll-cutaway",
+            zoom: { from: 1.0, to: 1.04 },
+            brollPath: clip.filePath,
+            brollLabel: clip.suggestedLabel || clip.summary.slice(0, 24).toUpperCase(),
+            sfxOnEnter: "air_whoosh",
+          });
+          inserted = true;
+        }
+        if (sc.endSec > bEnd + 0.1) {
+          nextScenes.push({
+            ...sc,
+            id: `${sc.id}-post`,
+            startSec: Number(bEnd.toFixed(2)),
+          });
+        }
+      }
+      if (inserted) {
+        scenes = nextScenes.map((sc, idx) => ({ ...sc, id: `scene-${idx + 1}` }));
+        usedPaths.add(path.resolve(clip.filePath));
+      }
+    }
+    // Remove non-chapter graphics that overlap directly inside a broll-cutaway window so B-roll shines cleanly
+    const brollWindows = scenes.filter((sc) => sc.layout === "broll-cutaway");
+    for (let i = graphics.length - 1; i >= 0; i--) {
+      const g = graphics[i];
+      if (g.startSec < 3.2 || g.type === "chapter-pill") continue;
+      const hitsBroll = brollWindows.some(
+        (bw) => g.startSec < bw.endSec - 0.2 && g.endSec > bw.startSec + 0.2
+      );
+      if (hitsBroll) {
+        graphics.splice(i, 1);
+      }
+    }
+  }
 
   // Apply AI spelling/capitalization proofread corrections while keeping exact word timestamps
   const correctionMap = new Map(
@@ -1013,8 +1105,8 @@ Return the structured JSON director plan now.`;
     variationSeed,
     ...(opts.variantSlot !== undefined ? { variantSlot: opts.variantSlot } : {}),
     fps: 30,
-    width: 1080,
-    height: 1920,
+    width: opts.outputWidth ?? 1080,
+    height: opts.outputHeight ?? 1920,
     durationSec: Number(opts.durationSec.toFixed(3)),
     source: {
       talkingHeadUrl: opts.talkingHeadUrl,

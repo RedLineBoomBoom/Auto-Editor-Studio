@@ -24,7 +24,7 @@ export async function resolveHybridIllustrations(opts: {
 
   const assetDir = ensureDir(path.join(opts.workDir, "generated_assets"));
   const usesNanoBanana3 = cfg.geminiImageModel.includes("nano-banana-3");
-  const ai = createGeminiClient(usesNanoBanana3 ? "v1beta" : undefined);
+  const ai = createGeminiClient("v1beta");
 
   const updatedGraphics = await Promise.all(
     opts.timeline.graphics.map(async (g) => {

@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
   Expand,
   Film,
+  Minus,
   Pause,
   Play,
   Plus,
@@ -17,6 +18,7 @@ import type {
   MasterSourceInfo,
   TimelineEDL,
 } from "../types";
+import { packTimelineLanes } from "./nle/timelineLanes";
 
 function fmtTime(sec: number, showTenths = true): string {
   const neg = sec < 0;
@@ -77,7 +79,9 @@ type DragState =
       mode: "move" | "trim-start" | "trim-end";
       origStart: number;
       origEnd: number;
+      origLane: number;
       startX: number;
+      startY: number;
     };
 
 export const InlineVideoTimeline: React.FC<{
@@ -134,6 +138,9 @@ export const InlineVideoTimeline: React.FC<{
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(dur);
   const [showMasterPanel, setShowMasterPanel] = useState(false);
+  const [manualSceneLanes, setManualSceneLanes] = useState(1);
+  const [manualGraphicLanes, setManualGraphicLanes] = useState(1);
+  const [pinnedGraphicLanes, setPinnedGraphicLanes] = useState<Record<string, number>>({});
 
   // Synced manual master inputs
   const [masterStartText, setMasterStartText] = useState(
@@ -151,6 +158,9 @@ export const InlineVideoTimeline: React.FC<{
     setTrimStart(0);
     setTrimEnd(timeline.durationSec);
     setWingCapSec(25);
+    setManualSceneLanes(1);
+    setManualGraphicLanes(1);
+    setPinnedGraphicLanes({});
     onPreviewRangeChange?.(0, timeline.durationSec);
   }, [timeline.projectId, timeline.durationSec]);
 
@@ -264,6 +274,16 @@ export const InlineVideoTimeline: React.FC<{
             Math.max(0, Math.min(dur - span, drag.origStart + dxSec)).toFixed(2)
           );
           nextE = Number((nextS + span).toFixed(2));
+          const laneShift = Math.round((e.clientY - drag.startY) / 28);
+          if (laneShift !== 0) {
+            const targetLane = Math.max(
+              0,
+              Math.min(Math.max(manualGraphicLanes, 1) + 4, drag.origLane + laneShift)
+            );
+            setPinnedGraphicLanes((prev) =>
+              prev[drag.id] === targetLane ? prev : { ...prev, [drag.id]: targetLane }
+            );
+          }
         } else if (drag.mode === "trim-start") {
           nextS = Number(
             Math.max(0, Math.min(drag.origEnd - 0.6, drag.origStart + dxSec)).toFixed(2)
@@ -301,9 +321,39 @@ export const InlineVideoTimeline: React.FC<{
     rightWingSec,
     totalSpan,
     timeline.graphics,
+    manualGraphicLanes,
     onSeek,
     onUpdateGraphics,
   ]);
+
+  // Dynamic zero-overlap multi-lane packing for Inline Timeline (Scene + Motion Graphics)
+  const packedInlineScenes = useMemo(() => {
+    return packTimelineLanes(
+      timeline.scenes.map((sc) => {
+        const l = Math.max(0, Math.min(100, ((sc.startSec - viewMin) / totalSpan) * 100));
+        const r = Math.max(0, Math.min(100, ((sc.endSec - viewMin) / totalSpan) * 100));
+        return { item: sc, id: sc.id, left: l, width: Math.max(0.5, r - l) };
+      }),
+      { gap: 0.15, manualLanes: manualSceneLanes }
+    );
+  }, [timeline.scenes, viewMin, totalSpan, manualSceneLanes]);
+
+  const packedInlineGraphics = useMemo(() => {
+    return packTimelineLanes(
+      timeline.graphics.map((g) => {
+        const l = Math.max(0, Math.min(100, ((g.startSec - viewMin) / totalSpan) * 100));
+        const r = Math.max(0, Math.min(100, ((g.endSec - viewMin) / totalSpan) * 100));
+        return {
+          item: g,
+          id: g.id,
+          left: l,
+          width: Math.max(1.8, r - l),
+          preferredLane: pinnedGraphicLanes[g.id],
+        };
+      }),
+      { gap: 0.35, manualLanes: manualGraphicLanes }
+    );
+  }, [timeline.graphics, viewMin, totalSpan, manualGraphicLanes, pinnedGraphicLanes]);
 
   const handleApplyUnified = async (renderAfter: boolean) => {
     if (isExtending && masterSource?.hasMaster) {
@@ -436,7 +486,7 @@ export const InlineVideoTimeline: React.FC<{
               <button
                 type="button"
                 className="btn btn-sm"
-                style={{ color: "#6ce3b1", borderColor: "rgba(108,227,177,0.35)" }}
+                style={{ color: "var(--success-ink)", borderColor: "rgba(46,168,119,0.4)" }}
                 disabled={maxExtendBefore <= 0.5}
                 onClick={() => nudgeHandles(-5, 0)}
                 title="Tambah 5 detik di bagian awal dari footage asli"
@@ -446,7 +496,7 @@ export const InlineVideoTimeline: React.FC<{
               <button
                 type="button"
                 className="btn btn-sm"
-                style={{ color: "#6ce3b1", borderColor: "rgba(108,227,177,0.35)" }}
+                style={{ color: "var(--success-ink)", borderColor: "rgba(46,168,119,0.4)" }}
                 disabled={maxExtendAfter <= 0.5}
                 onClick={() => nudgeHandles(0, 5)}
                 title="Tambah 5 detik di bagian akhir dari footage asli"
@@ -473,7 +523,7 @@ export const InlineVideoTimeline: React.FC<{
                 borderRadius: 6,
                 background: "rgba(217, 107, 56, 0.2)",
                 border: "1px solid rgba(217, 107, 56, 0.5)",
-                color: "#ffb895",
+                color: "var(--accent-ink)",
                 fontSize: 11.5,
                 fontFamily: "var(--font-mono)",
                 fontWeight: 700,
@@ -544,7 +594,7 @@ export const InlineVideoTimeline: React.FC<{
         style={{
           position: "relative",
           borderRadius: 10,
-          background: "#0d0f14",
+          background: "var(--track-bg)",
           border: "1px solid var(--border-strong)",
           padding: "0 0 8px 0",
           userSelect: "none",
@@ -563,7 +613,7 @@ export const InlineVideoTimeline: React.FC<{
           style={{
             position: "relative",
             height: 24,
-            background: "#13161e",
+            background: "var(--ruler-bg)",
             borderBottom: "1px solid var(--border)",
             cursor: "ew-resize",
           }}
@@ -583,7 +633,7 @@ export const InlineVideoTimeline: React.FC<{
                   paddingLeft: 4,
                   fontSize: 10,
                   fontFamily: "var(--font-mono)",
-                  color: isExtraWing ? "#6ce3b1" : "var(--muted)",
+                  color: isExtraWing ? "var(--success-ink)" : "var(--muted)",
                   lineHeight: "24px",
                   pointerEvents: "none",
                 }}
@@ -600,15 +650,67 @@ export const InlineVideoTimeline: React.FC<{
           })}
         </div>
 
-        {/* 2. VIDEO TRIM & EXTEND TRACK */}
+        {/* 2. VIDEO TRIM & EXTEND TRACK (auto-expands if scenes overlap + manual +/-) */}
         <div
           style={{
             position: "relative",
-            height: 46,
+            height: Math.max(46, packedInlineScenes.totalLanes * 34 + 12),
             marginTop: 6,
             background: "rgba(255,255,255,0.02)",
           }}
         >
+          {Array.from({ length: packedInlineScenes.totalLanes - 1 }, (_, i) => (
+            <div
+              key={`is-div-${i}`}
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: (i + 1) * 34 + 4,
+                borderTop: "1px dashed rgba(255,255,255,0.08)",
+                pointerEvents: "none",
+              }}
+            />
+          ))}
+          <div
+            style={{
+              position: "absolute",
+              right: 6,
+              top: 4,
+              display: "inline-flex",
+              gap: 3,
+              zIndex: 9,
+            }}
+          >
+            <button
+              type="button"
+              className="nle-lane-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setManualSceneLanes((v) =>
+                  Math.min(6, Math.max(v, packedInlineScenes.totalLanes) + 1)
+                );
+              }}
+              title="Tambah baris track scene manual"
+            >
+              <Plus size={10} />
+            </button>
+            {packedInlineScenes.totalLanes > packedInlineScenes.usedLanes && (
+              <button
+                type="button"
+                className="nle-lane-btn remove"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setManualSceneLanes((v) =>
+                    Math.max(1, Math.min(v, packedInlineScenes.totalLanes) - 1)
+                  );
+                }}
+                title="Hapus baris track scene kosong"
+              >
+                <Minus size={10} />
+              </button>
+            )}
+          </div>
           {/* Left Extra Raw Footage Wing (-leftWingSec .. 0) */}
           {leftWingSec > 0 && (
             <div
@@ -659,41 +761,42 @@ export const InlineVideoTimeline: React.FC<{
             </div>
           )}
 
-          {/* Current Clip Scene Blocks mapped cleanly into [0 .. dur] */}
-          {timeline.scenes.map((sc) => {
-            const l = secToPct(sc.startSec);
-            const r = secToPct(sc.endSec);
-            const w = Math.max(0.5, r - l);
+          {/* Current Clip Scene Blocks mapped cleanly into [0 .. dur] (auto-expands if overlapping!) */}
+          {packedInlineScenes.items.map(({ item: sc, left: l, width: w, lane }) => {
             const isSplit = sc.layout === "editorial-split";
+            const isBroll = sc.layout === "broll-cutaway";
+            const rowH = 34;
             return (
               <div
                 key={sc.id}
                 onClick={() => onSeek(sc.startSec)}
-                title={`${isSplit ? "Cutaway / Grafis" : "Monolog 9:16"} (${fmtTime(sc.startSec)} – ${fmtTime(sc.endSec)})`}
+                title={`${isBroll ? `B-Roll: ${sc.brollLabel || "Cutaway"}` : isSplit ? "Cutaway / Grafis" : "Monolog 9:16"} (${fmtTime(sc.startSec)} – ${fmtTime(sc.endSec)})`}
                 style={{
                   position: "absolute",
                   left: `${l}%`,
                   width: `${w}%`,
-                  top: 5,
-                  bottom: 5,
+                  top: lane * rowH + 5,
+                  height: rowH - 10,
                   borderRadius: 5,
-                  background: isSplit
-                    ? "rgba(110, 168, 254, 0.2)"
-                    : "rgba(108, 227, 177, 0.14)",
-                  border: `1px solid ${isSplit ? "rgba(110,168,254,0.35)" : "rgba(108,227,177,0.28)"}`,
+                  background: isBroll
+                    ? "rgba(245, 201, 105, 0.2)"
+                    : isSplit
+                      ? "rgba(110, 168, 254, 0.2)"
+                      : "rgba(108, 227, 177, 0.14)",
+                  border: `1px solid ${isBroll ? "rgba(245,201,105,0.45)" : isSplit ? "rgba(110,168,254,0.35)" : "rgba(108,227,177,0.28)"}`,
                   display: "flex",
                   alignItems: "center",
                   paddingLeft: 7,
                   fontSize: 10.5,
                   fontWeight: 700,
-                  color: isSplit ? "#a8ccff" : "#9ae6c7",
+                  color: isBroll ? "#fde68a" : isSplit ? "#a8ccff" : "#9ae6c7",
                   overflow: "hidden",
                   whiteSpace: "nowrap",
                   cursor: "pointer",
                 }}
               >
                 <Film size={10} style={{ marginRight: 4, flexShrink: 0 }} />
-                {w > 8 ? (isSplit ? "Cutaway" : "Monolog") : ""}
+                {w > 8 ? (isBroll ? sc.brollLabel || "B-Roll" : isSplit ? "Cutaway" : "Monolog") : ""}
               </div>
             );
           })}
@@ -869,19 +972,29 @@ export const InlineVideoTimeline: React.FC<{
           </div>
         </div>
 
-        {/* 3. INTERACTIVE MOTION GRAPHICS TRACK */}
+        {/* 3. INTERACTIVE MOTION GRAPHICS TRACK (dynamic zero-overlap multi-lane + manual +/-!) */}
         <div
           style={{
             position: "relative",
-            height: 30,
+            height: packedInlineGraphics.totalLanes * 28 + 4,
             marginTop: 5,
             background: "rgba(255,255,255,0.015)",
           }}
         >
-          {timeline.graphics.map((g) => {
-            const l = secToPct(g.startSec);
-            const r = secToPct(g.endSec);
-            const w = Math.max(1.2, r - l);
+          {Array.from({ length: packedInlineGraphics.totalLanes - 1 }, (_, i) => (
+            <div
+              key={`ig-div-${i}`}
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: (i + 1) * 28 + 2,
+                borderTop: "1px dashed rgba(255,255,255,0.08)",
+                pointerEvents: "none",
+              }}
+            />
+          ))}
+          {packedInlineGraphics.items.map(({ item: g, left: l, width: w, lane }) => {
             return (
               <div
                 key={g.id}
@@ -893,7 +1006,9 @@ export const InlineVideoTimeline: React.FC<{
                     mode: "move",
                     origStart: g.startSec,
                     origEnd: g.endSec,
+                    origLane: lane,
                     startX: e.clientX,
+                    startY: e.clientY,
                   };
                   onSeek(g.startSec);
                 }}
@@ -902,8 +1017,8 @@ export const InlineVideoTimeline: React.FC<{
                   position: "absolute",
                   left: `${l}%`,
                   width: `${w}%`,
-                  top: 3,
-                  bottom: 3,
+                  top: lane * 28 + 3,
+                  height: 23,
                   borderRadius: 5,
                   background: "rgba(217, 107, 56, 0.25)",
                   border: "1px solid rgba(217, 107, 56, 0.58)",
@@ -927,7 +1042,9 @@ export const InlineVideoTimeline: React.FC<{
                       mode: "trim-start",
                       origStart: g.startSec,
                       origEnd: g.endSec,
+                      origLane: lane,
                       startX: e.clientX,
+                      startY: e.clientY,
                     };
                   }}
                   style={{
@@ -952,7 +1069,9 @@ export const InlineVideoTimeline: React.FC<{
                       mode: "trim-end",
                       origStart: g.startSec,
                       origEnd: g.endSec,
+                      origLane: lane,
                       startX: e.clientX,
+                      startY: e.clientY,
                     };
                   }}
                   style={{
@@ -967,6 +1086,46 @@ export const InlineVideoTimeline: React.FC<{
               </div>
             );
           })}
+          {/* Compact manual +/- lane controls for inline graphics track */}
+          <div
+            style={{
+              position: "absolute",
+              right: 6,
+              top: 4,
+              display: "inline-flex",
+              gap: 3,
+              zIndex: 9,
+            }}
+          >
+            <button
+              type="button"
+              className="nle-lane-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setManualGraphicLanes((v) =>
+                  Math.min(8, Math.max(v, packedInlineGraphics.totalLanes) + 1)
+                );
+              }}
+              title="Tambah baris track grafis manual"
+            >
+              <Plus size={10} />
+            </button>
+            {packedInlineGraphics.totalLanes > packedInlineGraphics.usedLanes && (
+              <button
+                type="button"
+                className="nle-lane-btn remove"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setManualGraphicLanes((v) =>
+                    Math.max(1, Math.min(v, packedInlineGraphics.totalLanes) - 1)
+                  );
+                }}
+                title="Hapus baris track grafis kosong"
+              >
+                <Minus size={10} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* LIVE PLAYHEAD LINE */}
@@ -1012,9 +1171,9 @@ export const InlineVideoTimeline: React.FC<{
         <span>
           {canExtendMaster ? (
             <>
-              Tarik handle ke <strong style={{ color: "#6ce3b1" }}>luar (hijau)</strong>{" "}
+              Tarik handle ke <strong style={{ color: "var(--success-ink)" }}>luar (hijau)</strong>{" "}
               untuk <strong>menambah durasi</strong>, ke{" "}
-              <strong style={{ color: "#ffb895" }}>dalam</strong> untuk{" "}
+              <strong style={{ color: "var(--accent-ink)" }}>dalam</strong> untuk{" "}
               <strong>memotong</strong>, atau seret bagian tengah untuk{" "}
               <strong>menggeser klip</strong>.
             </>
@@ -1027,11 +1186,11 @@ export const InlineVideoTimeline: React.FC<{
         </span>
         <span style={{ fontFamily: "var(--font-mono)" }}>
           Durasi:{" "}
-          <strong style={{ color: isExtending ? "#6ce3b1" : "var(--text)" }}>
+          <strong style={{ color: isExtending ? "var(--success-ink)" : "var(--text)" }}>
             {fmtTime(trimDur)}
           </strong>
           {isTrimDirty && (
-            <span style={{ color: trimDelta >= 0 ? "#6ce3b1" : "#ff9f9f" }}>
+            <span style={{ color: trimDelta >= 0 ? "var(--success-ink)" : "var(--danger-ink)" }}>
               {" "}
               ({trimDelta >= 0 ? "+" : ""}
               {trimDelta.toFixed(1)}s)

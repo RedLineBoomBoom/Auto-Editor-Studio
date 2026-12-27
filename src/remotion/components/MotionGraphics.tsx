@@ -23,6 +23,7 @@ import {
   type VariationProfile,
 } from "../theme/variation.js";
 import { IconGlyph } from "./IconGlyph.js";
+import { NewStyleGraphic } from "./NewStyleGraphics.js";
 
 function getStageRegion(
   position: "top" | "upper-mid" | "lower-mid" | "center",
@@ -102,13 +103,49 @@ export const MotionGraphicsLayer: React.FC<{
 
   return (
     <>
-      {graphics.map((item) => {
+      {graphics.map((item, graphicIdx) => {
         const startFrame = Math.round(item.startSec * fps);
         const endFrame = Math.max(startFrame + 6, Math.round(item.endSec * fps));
         const localFrame = frame - startFrame;
         const durationFrames = endFrame - startFrame;
 
         if (localFrame < 0 || localFrame > durationFrames) return null;
+
+        // Dispatch dedicated renderers for the 3 original styles (Emerald Lime 2.5D, White SaaS Dashboard, Apple Dark Keynote)
+        if (
+          (effectiveStyle === "lime-kinetic" ||
+            effectiveStyle === "saas-studio" ||
+            effectiveStyle === "apple-keynote") &&
+          item.type !== "chapter-pill"
+        ) {
+          const rendered = (
+            <NewStyleGraphic
+              key={item.id}
+              item={item}
+              index={graphicIdx}
+              localFrame={localFrame}
+              durationFrames={durationFrames}
+              fps={fps}
+              brand={brand}
+              displayFamily={displayFamily}
+              serifFamily={serifFamily}
+              effectiveStyle={effectiveStyle}
+              variation={variation}
+              isSplit={isSplit}
+            />
+          );
+          // Let standard chat/cta renderers handle types not overridden in lime-kinetic
+          if (
+            effectiveStyle !== "lime-kinetic" ||
+            (item.type !== "chat-sequence" && item.type !== "cta-prompt")
+          ) {
+            if (effectiveStyle !== "saas-studio" || item.type !== "chat-sequence") {
+              if (effectiveStyle !== "apple-keynote" || item.type !== "cta-prompt") {
+                return rendered;
+              }
+            }
+          }
+        }
 
         // Per-item deterministic micro-variation (active only in generative mode)
         const itemTilt = variation.isGenerative

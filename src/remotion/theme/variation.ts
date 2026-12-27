@@ -12,7 +12,10 @@ export type ResolvedEditingStyle =
   | "paper-collage"
   | "sketch-board"
   | "dome-infographic"
-  | "data-cards";
+  | "data-cards"
+  | "lime-kinetic"
+  | "saas-studio"
+  | "apple-keynote";
 
 export type CaptionAccentOverride =
   | "brand-default"
@@ -86,6 +89,9 @@ export const ALL_EDITING_STYLES: readonly ResolvedEditingStyle[] = [
   "dome-infographic",
   "data-cards",
   "editorial-split",
+  "lime-kinetic",
+  "saas-studio",
+  "apple-keynote",
 ];
 
 /**

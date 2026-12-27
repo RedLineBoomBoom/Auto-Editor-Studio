@@ -24,6 +24,14 @@ const MultiShotFocusSchema = z.object({
       id: z.string(),
       focusX: z.number().min(0.05).max(0.95),
       focusY: z.number().min(0.05).max(0.85),
+      speakers: z
+        .array(
+          z.object({
+            focusX: z.number().min(0.05).max(0.95),
+            focusY: z.number().min(0.05).max(0.85),
+          })
+        )
+        .optional(),
     })
   ),
 });
@@ -66,8 +74,10 @@ export async function analyzeFraming(opts: {
     ]);
 
     const res = await generateStructuredJson({
-      systemInstruction: `Locate the primary speaker's face center in this frame using normalized coordinates from 0.0 to 1.0 (x=0 left edge, 0.5 exact center, 1.0 right edge; y=0 top, 1.0 bottom). Return JSON: { "faceCenterX": number, "faceCenterY": number }`,
-      prompt: "Return the normalized center coordinates of the main speaker's face.",
+      systemInstruction: `Locate ONE clearly visible foreground speaker's face center in this frame using normalized coordinates from 0.0 to 1.0 (x=0 left edge, 0.5 exact center, 1.0 right edge; y=0 top, 1.0 bottom).
+IMPORTANT: If there are 2 or more speakers side-by-side (e.g. a podcast), pick ONE real speaker's face (e.g. x=0.28 or x=0.72) — NEVER return the empty wall midpoint (0.50) between them!
+Return JSON: { "faceCenterX": number, "faceCenterY": number }`,
+      prompt: "Return the normalized center coordinates of a foreground speaker's face.",
       images: [{ path: sampleImg, mimeType: "image/jpeg" }],
       parse: (val) => FaceBoxSchema.parse(val),
     });
@@ -215,37 +225,123 @@ export async function detectAndTrackCameraShots(opts: {
       samples.push({ id, startSec: b.startSec, endSec: b.endSec, path: outImg, midSec });
     }
 
-    // Process all shots in ONE batched Vision call to conserve API quota (saves 50% RPD!)
+    // Process shots in chunks of max 8 images per Vision call with automatic retry
+    // so multi-clip batch runs NEVER hit payload/429 failures and lose multi-speaker tracking!
     const cfg = getAppConfig();
-    const tracked = await generateStructuredJson({
-      model: cfg.geminiVisionModel,
-      systemInstruction: `You are a precision auto-reframe camera tracker cropping 16:9 footage into vertical 9:16 Reels.
-For EACH numbered shot frame, measure the EXACT horizontal center (focusX) and vertical center (focusY) of the main speaking person's FACE (between their eyes/nose), normalized from 0.00 to 1.00:
-- focusX = 0.00 is the FAR LEFT edge of the 16:9 frame; 0.50 is exact horizontal middle; 1.00 is FAR RIGHT edge.
-- Be VERY precise! If the speaker sits on the right side of the 16:9 frame, focusX MUST be ~0.62 to 0.80 (NOT 0.50!). If they sit on the left side, focusX MUST be ~0.22 to 0.38!
-- If no speaker face is visible (scenery/crowd B-roll), return the center of the main visual subject.
-Return ONLY valid JSON: { "shots": [{ "id": "shot-1", "focusX": 0.68, "focusY": 0.34 }] }`,
-      prompt: `Measure the exact normalized face center (focusX, focusY) for all ${samples.length} camera shots.`,
-      images: samples.map((s) => ({
-        path: s.path,
-        mimeType: "image/jpeg",
-        label: `Shot ${s.id} (${s.startSec.toFixed(1)}s - ${s.endSec.toFixed(1)}s):`,
-      })),
-      parse: (val) => MultiShotFocusSchema.parse(val),
-    });
+    const map = new Map<
+      string,
+      {
+        focusX: number;
+        focusY: number;
+        speakers?: Array<{ focusX: number; focusY: number }>;
+      }
+    >();
 
-    const map = new Map<string, { focusX: number; focusY: number }>();
-    for (const s of tracked.shots) {
-      map.set(s.id, { focusX: s.focusX, focusY: s.focusY });
+    const CHUNK_SIZE = 8;
+    const systemPrompt = `You are a precision auto-reframe camera tracker cropping 16:9 video into vertical 9:16 Reels (supporting BOTH solo speakers AND multi-speaker podcast split-screens!).
+For EACH numbered shot frame:
+1. Measure the EXACT horizontal center (focusX) and vertical center (focusY) of ONE clearly visible foreground speaking person's FACE (between eyes/nose), normalized from 0.00 to 1.00 (x=0.00 FAR LEFT, 0.50 CENTER, 1.00 FAR RIGHT; y=0.00 TOP, 1.00 BOTTOM).
+   CRITICAL: If 2 people are seated left and right (e.g. at x=0.27 and x=0.72), set focusX to ONE of the people's faces (0.27 or 0.72) — NEVER set focusX to the empty background wall (0.50) between them!
+2. ALSO return "speakers": an array listing EVERY distinct foreground human speaker clearly visible in this shot (1 to 3 people max), sorted left-to-right by focusX!
+   - Solo close-up / 1 person talking: "speakers": [{ "focusX": 0.52, "focusY": 0.34 }] (length 1)
+   - Two-person podcast / interview side-by-side: "speakers": [{ "focusX": 0.27, "focusY": 0.30 }, { "focusX": 0.72, "focusY": 0.28 }] (length 2)
+   - Three-person panel: list all 3 faces (length 3)
+   - Pure scenery / movie clip / game footage with NO foreground speaker: "speakers": [] and put the main visual focal point in focusX/focusY.
+   - Ignore tiny background posters/figurines/TV faces — ONLY include real foreground people in the room!
+Return ONLY valid JSON: { "shots": [{ "id": "shot-1", "focusX": 0.72, "focusY": 0.28, "speakers": [{ "focusX": 0.27, "focusY": 0.30 }, { "focusX": 0.72, "focusY": 0.28 }] }] }`;
+
+    for (let c = 0; c < samples.length; c += CHUNK_SIZE) {
+      const chunk = samples.slice(c, c + CHUNK_SIZE);
+      let tracked: z.infer<typeof MultiShotFocusSchema> | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          tracked = await generateStructuredJson({
+            model: cfg.geminiVisionModel,
+            systemInstruction: systemPrompt,
+            prompt: `Detect all foreground speakers and exact normalized face centers for these ${chunk.length} camera shots (${chunk.map((s) => s.id).join(", ")}).`,
+            images: chunk.map((s) => ({
+              path: s.path,
+              mimeType: "image/jpeg",
+              label: `Shot ${s.id} (${s.startSec.toFixed(1)}s - ${s.endSec.toFixed(1)}s):`,
+            })),
+            parse: (val) => MultiShotFocusSchema.parse(val),
+          });
+          break;
+        } catch (chunkErr) {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 2500));
+          } else {
+            console.warn(
+              `[framing] Chunk ${c / CHUNK_SIZE + 1} Vision retry failed: ${chunkErr instanceof Error ? chunkErr.message.slice(0, 120) : String(chunkErr)}`
+            );
+          }
+        }
+      }
+
+      if (!tracked) continue;
+      for (const s of tracked.shots) {
+        // Deduplicate speakers so the same face is never counted twice (require >= 0.18 horizontal gap)
+        const deduped: Array<{ focusX: number; focusY: number }> = [];
+        const sortedSp = [...(s.speakers ?? [])].sort((a, b) => a.focusX - b.focusX);
+        for (const sp of sortedSp) {
+          if (deduped.every((d) => Math.abs(d.focusX - sp.focusX) >= 0.18)) {
+            deduped.push({
+              focusX: Number(sp.focusX.toFixed(3)),
+              focusY: Number(sp.focusY.toFixed(3)),
+            });
+          }
+          if (deduped.length >= 3) break;
+        }
+
+        // Guard: NEVER leave focusX stuck on the empty gap between two speakers!
+        let safeFocusX = s.focusX;
+        let safeFocusY = s.focusY;
+        if (deduped.length >= 1) {
+          let nearest = deduped[0];
+          let bestDist = Math.abs(nearest.focusX - safeFocusX);
+          for (const sp of deduped) {
+            const d = Math.abs(sp.focusX - safeFocusX);
+            if (d < bestDist) {
+              bestDist = d;
+              nearest = sp;
+            }
+          }
+          if (bestDist > 0.1) {
+            safeFocusX = nearest.focusX;
+            safeFocusY = nearest.focusY;
+          }
+        }
+
+        map.set(s.id, {
+          focusX: safeFocusX,
+          focusY: safeFocusY,
+          speakers: deduped.length > 0 ? deduped : undefined,
+        });
+      }
     }
-    return samples.map((s) => {
-      const hit = map.get(s.id);
+
+    // If any individual shot missed due to chunk hiccup, inherit from the nearest tracked shot in the same clip
+    const findNearestTracked = (idx: number) => {
+      for (let dist = 1; dist < samples.length; dist++) {
+        const left = idx - dist >= 0 ? map.get(samples[idx - dist].id) : undefined;
+        if (left) return left;
+        const right = idx + dist < samples.length ? map.get(samples[idx + dist].id) : undefined;
+        if (right) return right;
+      }
+      return undefined;
+    };
+
+    return samples.map((s, idx) => {
+      const hit = map.get(s.id) ?? findNearestTracked(idx);
       return {
         id: s.id,
         startSec: s.startSec,
         endSec: s.endSec,
         focusX: Number((hit?.focusX ?? opts.fallbackX).toFixed(3)),
         focusY: Number((hit?.focusY ?? opts.fallbackY).toFixed(3)),
+        ...(hit?.speakers && hit.speakers.length > 0
+          ? { speakers: hit.speakers }
+          : {}),
       };
     });
   } catch (err) {

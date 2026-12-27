@@ -1,0 +1,44 @@
+{
+  "id": "saas-studio",
+  "name": "White SaaS Dashboard",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "High-contrast crisp white SaaS product-launch canvas with pastel-coded multi-column calendar boards, floating status pills, emerald accents, and animated cursor CTA.",
+  "register": "editorial",
+  "intensity": "balanced",
+  "layoutArchitecture": "saas-studio",
+  "surfaceStyle": "atelier-grid",
+  "colors": {
+    "canvasBg": "#FFFFFF",
+    "canvasPattern": "rgba(17, 24, 39, 0.05)",
+    "surface": "#F8FAFC",
+    "surfaceBorder": "rgba(17, 24, 39, 0.1)",
+    "textPrimary": "#111827",
+    "textMuted": "#6B7280",
+    "accent": "#22C55E",
+    "accentSoft": "rgba(34, 197, 94, 0.14)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#22C55E",
+    "captionStroke": "rgba(10, 14, 20, 0.85)"
+  },
+  "typography": {
+    "displayFont": "Inter",
+    "serifFont": "Instrument Serif",
+    "captionScale": 0.98,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 20,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.52
+  },
+  "audio": {
+    "bgmMood": "minimal",
+    "bgmDuckDb": -21,
+    "sfxGainDb": -10,
+    "silenceThresholdMs": 380,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

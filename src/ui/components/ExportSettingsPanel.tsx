@@ -1,5 +1,6 @@
 import React from "react";
 import { RotateCcw } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ExportOptions } from "../types";
 
 const FORMAT_TILES: Array<{ id: ExportOptions["format"]; label: string }> = [
@@ -35,6 +36,7 @@ export const ExportSettingsPanel: React.FC<{
   onChange: (next: ExportOptions) => void;
   compact?: boolean;
 }> = ({ value, onChange, compact }) => {
+  const { bi } = useI18n();
   const selectFormat = (format: ExportOptions["format"]) => {
     // Auto-select compatible codec when switching to specialized containers
     let codec = value.codec;
@@ -75,7 +77,7 @@ export const ExportSettingsPanel: React.FC<{
             marginBottom: 8,
           }}
         >
-          Format Output Video
+          {bi("Format Output Video", "Video Output Format")}
         </div>
         <div
           style={{
@@ -95,7 +97,7 @@ export const ExportSettingsPanel: React.FC<{
                   padding: compact ? "8px 6px" : "10px 8px",
                   borderRadius: 8,
                   border: `1.5px solid ${active ? "var(--accent)" : "var(--border-strong)"}`,
-                  background: active ? "var(--accent)" : "#12141a",
+                  background: active ? "var(--accent)" : "var(--panel)",
                   color: active ? "#ffffff" : "var(--text)",
                   fontSize: 13,
                   fontWeight: 800,
@@ -208,8 +210,8 @@ export const ExportSettingsPanel: React.FC<{
                     padding: "4px 8px",
                     borderRadius: 6,
                     border: `1px solid ${active ? "var(--accent)" : "var(--border-strong)"}`,
-                    background: active ? "var(--accent-soft)" : "#12141a",
-                    color: active ? "#ffb895" : "var(--muted)",
+                    background: active ? "var(--accent-soft)" : "var(--panel)",
+                    color: active ? "var(--accent-ink)" : "var(--muted)",
                     fontSize: 11,
                     fontWeight: 600,
                     cursor: "pointer",
@@ -222,9 +224,10 @@ export const ExportSettingsPanel: React.FC<{
           </div>
 
           <div style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.4, marginTop: 2 }}>
-            Skala CRF 0–51: <strong>0</strong> lossless, <strong>13–18</strong>{" "}
-            sangat tajam (rekomendasi), <strong>23</strong> standar,{" "}
-            <strong>51</strong> terendah.
+            {bi(
+              "Skala CRF 0–51: 0 lossless, 13–18 sangat tajam (rekomendasi), 23 standar, 51 terendah.",
+              "CRF scale 0–51: 0 lossless, 13–18 sharp quality (recommended), 23 standard, 51 lowest."
+            )}
           </div>
         </div>
       </div>

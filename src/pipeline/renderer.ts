@@ -380,22 +380,40 @@ export async function renderFinalReel(opts: {
       inputProps,
     });
 
-    await renderMedia({
-      composition,
-      serveUrl,
-      codec: "h264",
-      imageFormat: "jpeg",
-      jpegQuality: 90,
-      concurrency: hw.remotionConcurrency,
-      offthreadVideoCacheSizeInBytes: hw.offthreadVideoCacheMb * 1024 * 1024,
-      outputLocation: silentVideoPath,
-      inputProps,
-      muted: true,
-      crf: remotionCrf,
-      onProgress: ({ progress }) => {
-        opts.onProgress?.(Math.round(progress * 92));
-      },
-    });
+    // Retry once on transient Windows temp-dir / stitch ENOENT errors
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await renderMedia({
+          composition,
+          serveUrl,
+          codec: "h264",
+          imageFormat: "jpeg",
+          jpegQuality: 90,
+          concurrency: hw.remotionConcurrency,
+          offthreadVideoCacheSizeInBytes: hw.offthreadVideoCacheMb * 1024 * 1024,
+          outputLocation: silentVideoPath,
+          inputProps,
+          muted: true,
+          crf: remotionCrf,
+          onProgress: ({ progress }) => {
+            opts.onProgress?.(Math.round(progress * 92));
+          },
+        });
+        break;
+      } catch (renderErr) {
+        const msg = renderErr instanceof Error ? renderErr.message : String(renderErr);
+        const isTransientTemp =
+          msg.includes("No such file or directory") ||
+          msg.includes("remotion-stitch-temp-dir") ||
+          msg.includes("ENOENT");
+        if (attempt === 0 && isTransientTemp) {
+          console.warn(`[renderer] Transient Remotion temp error, retrying once: ${msg.slice(0, 120)}`);
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        throw renderErr;
+      }
+    }
   } finally {
     await server.close();
   }

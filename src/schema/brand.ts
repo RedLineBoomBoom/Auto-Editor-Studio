@@ -36,6 +36,9 @@ export const LayoutArchitectureSchema = z.enum([
   "sketch-board",
   "dome-infographic",
   "data-cards",
+  "lime-kinetic",
+  "saas-studio",
+  "apple-keynote",
 ]);
 
 export const DisplayFontSchema = z.enum([

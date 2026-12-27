@@ -99,6 +99,96 @@ export const CanvasBackdrop: React.FC<{
     );
   }
 
+  if (effectiveStyle === "lime-kinetic") {
+    return (
+      <AbsoluteFill
+        style={{
+          background:
+            "radial-gradient(ellipse 85% 60% at 50% 12%, #132A1B 0%, #09130D 62%, #050A07 100%)",
+          overflow: "hidden",
+        }}
+      >
+        {/* Subtle corner architectural grid + sweeping glowing lime vector arc */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundImage: `
+              linear-gradient(to right, ${colors.canvasPattern} 1px, transparent 1px),
+              linear-gradient(to bottom, ${colors.canvasPattern} 1px, transparent 1px)
+            `,
+            backgroundSize: "72px 72px",
+            opacity: 0.55,
+          }}
+        />
+        <svg
+          width="1080"
+          height="1920"
+          viewBox="0 0 1080 1920"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: 0.72 }}
+        >
+          <path
+            d={`M -80 ${540 + parallaxY * 2} Q 540 ${260 - parallaxY} 1160 ${620 + parallaxY}`}
+            fill="none"
+            stroke={colors.accent}
+            strokeWidth="7"
+            strokeLinecap="round"
+            style={{ filter: `drop-shadow(0 0 18px ${colors.accent})` }}
+          />
+          <path
+            d={`M -60 ${1520 - parallaxY} Q 540 ${1360 + parallaxY} 1140 ${1600 - parallaxY}`}
+            fill="none"
+            stroke={colors.accent}
+            strokeWidth="4"
+            strokeOpacity="0.45"
+          />
+        </svg>
+      </AbsoluteFill>
+    );
+  }
+
+  if (effectiveStyle === "saas-studio") {
+    return (
+      <AbsoluteFill style={{ backgroundColor: "#FFFFFF", overflow: "hidden" }}>
+        {/* Crisp SaaS vertical column guides */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundImage:
+              "linear-gradient(to right, rgba(17,24,39,0.045) 1px, transparent 1px)",
+            backgroundSize: "270px 100%",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 65%, #F1F5F9 100%)",
+            opacity: 0.65,
+          }}
+        />
+      </AbsoluteFill>
+    );
+  }
+
+  if (effectiveStyle === "apple-keynote") {
+    return (
+      <AbsoluteFill style={{ backgroundColor: "#03060B", overflow: "hidden" }}>
+        {/* Signature soft dark-navy radial top glow */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 82% 48% at 50% 18%, rgba(10, 132, 255, 0.2) 0%, rgba(6, 24, 43, 0.55) 45%, #03060B 82%)",
+          }}
+        />
+      </AbsoluteFill>
+    );
+  }
+
   if (effectiveStyle === "dome-infographic" || effectiveStyle === "data-cards") {
     const useDotVariant = surfaceStyle === "paper-grain" || surfaceStyle === "atelier-grid";
     const gridPx = surfaceStyle === "swiss-grid" ? "76px 76px" : "48px 48px";

@@ -22,6 +22,7 @@ assets/bgm/*/*.mp3
 assets/bgm/*/*.wav
 
 # Logs & OS junk
+.remotion-tmp/
 logs/
 *.log
 .DS_Store

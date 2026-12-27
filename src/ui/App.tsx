@@ -2,15 +2,19 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import {
   Clapperboard,
   FolderKanban,
+  Globe,
+  Moon,
   Palette,
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Sun,
 } from "lucide-react";
 import { BrandsView } from "./components/BrandsView";
 import { CreateView } from "./components/CreateView";
 import { ProjectsView } from "./components/ProjectsView";
 import { SettingsAssetsView } from "./components/SettingsAssetsView";
+import { useI18n } from "./i18n";
 
 // Code-split heavy Remotion Player bundle so idle startup RAM stays minimal until user opens Timeline Editor
 const TimelineEditorView = lazy(() =>
@@ -39,6 +43,7 @@ declare global {
 }
 
 export const App: React.FC = () => {
+  const { t, lang, setLang, theme, setTheme } = useI18n();
   const isDesktopApp = Boolean(window.autoEditorDesktop?.isDesktop);
   const [tab, setTab] = useState<TabId>("create");
   const [visitedTabs, setVisitedTabs] = useState<Record<TabId, boolean>>({
@@ -167,7 +172,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-title">Auto Editor</div>
-            <div className="brand-sub">AI Studio • v0.2.0</div>
+            <div className="brand-sub">AI Studio • v0.3.0</div>
           </div>
         </div>
 
@@ -177,45 +182,81 @@ export const App: React.FC = () => {
             onClick={() => switchTab("create")}
           >
             <Sparkles size={16} />
-            Edit Video Baru
+            {t("navCreate")}
           </button>
           <button
             className={`nav-btn ${tab === "projects" ? "active" : ""}`}
             onClick={() => switchTab("projects")}
           >
             <FolderKanban size={16} />
-            Proyek & Hasil ({projects.length})
+            {t("navProjects")} ({projects.length})
           </button>
           <button
             className={`nav-btn ${tab === "editor" ? "active" : ""}`}
             onClick={() => switchTab("editor")}
           >
             <SlidersHorizontal size={16} />
-            Timeline Editor
+            {t("navEditor")}
           </button>
           <button
             className={`nav-btn ${tab === "brands" ? "active" : ""}`}
             onClick={() => switchTab("brands")}
           >
             <Palette size={16} />
-            Brand Kits ({brands.length})
+            {t("navBrands")} ({brands.length})
           </button>
           <button
             className={`nav-btn ${tab === "settings" ? "active" : ""}`}
             onClick={() => switchTab("settings")}
           >
             <Settings size={16} />
-            Aset & Pengaturan
+            {t("navSettings")}
           </button>
         </nav>
 
         <div className="sidebar-footer">
+          {/* Quick Theme Light-Switch & Language Switcher right in the sidebar */}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={theme === "light"}
+              aria-label={t("themeLabel")}
+              className={`theme-switch ${theme === "light" ? "is-light" : ""}`}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              title={
+                theme === "dark"
+                  ? "Dark Mode → Light Mode"
+                  : "Light Mode → Dark Mode"
+              }
+            >
+              <span className="theme-switch-icon moon">
+                <Moon size={12} />
+              </span>
+              <span className="theme-switch-icon sun">
+                <Sun size={12} />
+              </span>
+              <span className="theme-switch-knob">
+                {theme === "light" ? <Sun size={12} /> : <Moon size={12} />}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ flex: 1, height: 30, padding: "0 10px", fontSize: 11.5 }}
+              onClick={() => setLang(lang === "id" ? "en" : "id")}
+              title={t("langLabel")}
+            >
+              <Globe size={13} />
+              {lang === "id" ? "ID" : "EN"}
+            </button>
+          </div>
           <div className="status-row">
             <span>
               <span className={`dot ${settings?.hasGeminiKey ? "ok" : "warn"}`} />
               Gemini AI
             </span>
-            <span>{settings?.hasGeminiKey ? "Siap" : "Belum diset"}</span>
+            <span>{settings?.hasGeminiKey ? t("statusReady") : t("statusNotSet")}</span>
           </div>
           <div className="status-row">
             <span>
@@ -232,7 +273,9 @@ export const App: React.FC = () => {
               STT ({settings?.sttProvider ?? "groq"})
             </span>
             <span>
-              {settings?.hasGroqKey || settings?.hasDeepgramKey ? "Siap" : "Belum diset"}
+              {settings?.hasGroqKey || settings?.hasDeepgramKey
+                ? t("statusReady")
+                : t("statusNotSet")}
             </span>
           </div>
           {activeJob && activeJob.status === "running" && (
@@ -240,7 +283,7 @@ export const App: React.FC = () => {
               <div
                 style={{
                   fontSize: 11,
-                  color: "#ffb895",
+                  color: "var(--accent-ink)",
                   fontWeight: 600,
                   marginBottom: 4,
                   whiteSpace: "nowrap",
@@ -292,7 +335,7 @@ export const App: React.FC = () => {
             <Suspense
               fallback={
                 <div className="card" style={{ padding: 36, textAlign: "center", color: "var(--muted)" }}>
-                  Memuat engine Timeline Editor 1:1...
+                  {t("loadingEditor")}
                 </div>
               }
             >

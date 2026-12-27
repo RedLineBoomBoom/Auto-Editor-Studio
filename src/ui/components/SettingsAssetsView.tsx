@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, KeyRound, Music, Save, Upload, Volume2 } from "lucide-react";
+import {
+  Check,
+  FolderOpen,
+  Globe,
+  KeyRound,
+  Moon,
+  Music,
+  RotateCcw,
+  Save,
+  Sliders,
+  Sun,
+  Upload,
+  Volume2,
+} from "lucide-react";
+import { useI18n } from "../i18n";
 import { apiJson, type AssetsInventory, type SettingsState } from "../types";
 
 export const SettingsAssetsView: React.FC<{
@@ -7,15 +21,25 @@ export const SettingsAssetsView: React.FC<{
   isActive: boolean;
   onRefresh: () => Promise<void>;
 }> = ({ settings, isActive, onRefresh }) => {
+  const { t, bi, lang, setLang, theme, setTheme } = useI18n();
+
   const [geminiKey, setGeminiKey] = useState("");
   const [groqKey, setGroqKey] = useState("");
   const [deepgramKey, setDeepgramKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
+  const [pexelsKey, setPexelsKey] = useState("");
+  const [pixabayKey, setPixabayKey] = useState("");
   const [sttProvider, setSttProvider] = useState<SettingsState["sttProvider"]>("groq");
   const [directorModel, setDirectorModel] = useState("gemini-helium");
   const [imageModel, setImageModel] = useState("gemini-nano-banana-2.1");
+  const [videoModel, setVideoModel] = useState("gemini-omni-1.2-flash");
   const [encoder, setEncoder] = useState<SettingsState["ffmpegEncoder"]>("auto");
   const [perfMode, setPerfMode] = useState<"auto" | "low" | "balanced" | "fast">("auto");
+  const [outputDir, setOutputDir] = useState("");
+  const [pickingFolder, setPickingFolder] = useState(false);
+  const [savingFolder, setSavingFolder] = useState(false);
+  const [folderMsg, setFolderMsg] = useState<string | null>(null);
+  const [folderErr, setFolderErr] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const [assets, setAssets] = useState<AssetsInventory | null>(null);
@@ -47,14 +71,75 @@ export const SettingsAssetsView: React.FC<{
       setSttProvider(settings.sttProvider);
       setDirectorModel(settings.geminiDirectorModel);
       setImageModel(settings.geminiImageModel);
+      setVideoModel(settings.geminiVideoModel ?? "gemini-omni-1.2-flash");
       setEncoder(settings.ffmpegEncoder);
       setPerfMode(settings.perfMode ?? "auto");
+      setOutputDir(settings.outputDir ?? settings.defaultOutputDir ?? "");
     }
   }, [settings]);
 
   useEffect(() => {
     void loadAssets();
   }, []);
+
+  const isCustomOutputDir = Boolean(
+    settings?.outputDir &&
+      settings?.defaultOutputDir &&
+      settings.outputDir.toLowerCase() !== settings.defaultOutputDir.toLowerCase()
+  );
+
+  const saveOutputFolder = async (nextDir: string) => {
+    setSavingFolder(true);
+    setFolderMsg(null);
+    setFolderErr(null);
+    try {
+      const res = await apiJson<{ ok: boolean; outputDir: string }>("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outputDir: nextDir }),
+      });
+      setOutputDir(res.outputDir);
+      setFolderMsg(t("outputFolderSaved"));
+      await onRefresh();
+    } catch (err) {
+      setFolderErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingFolder(false);
+    }
+  };
+
+  const handleBrowseFolder = async () => {
+    setPickingFolder(true);
+    setFolderErr(null);
+    setFolderMsg(null);
+    try {
+      const res = await apiJson<{ path: string | null }>("/api/system/pick-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initialDir: outputDir || settings?.outputDir }),
+      });
+      if (res.path) {
+        setOutputDir(res.path);
+        await saveOutputFolder(res.path);
+      }
+    } catch (err) {
+      setFolderErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingFolder(false);
+    }
+  };
+
+  const handleOpenOutputFolder = async () => {
+    await apiJson("/api/system/open-output-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir: outputDir || settings?.outputDir }),
+    });
+  };
+
+  const handleResetOutputFolder = async () => {
+    await saveOutputFolder("");
+  };
 
   const handleSaveSettings = async () => {
     setSavedMsg(null);
@@ -66,19 +151,30 @@ export const SettingsAssetsView: React.FC<{
         groqApiKey: groqKey,
         deepgramApiKey: deepgramKey,
         openaiApiKey: openaiKey,
+        pexelsApiKey: pexelsKey,
+        pixabayApiKey: pixabayKey,
         sttProvider,
         geminiDirectorModel: directorModel,
         geminiVisionModel: directorModel,
         geminiImageModel: imageModel,
+        geminiVideoModel: videoModel,
         ffmpegEncoder: encoder,
         perfMode,
+        outputDir,
       }),
     });
     setGeminiKey("");
     setGroqKey("");
     setDeepgramKey("");
     setOpenaiKey("");
-    setSavedMsg("Pengaturan disimpan ke .env dan langsung aktif.");
+    setPexelsKey("");
+    setPixabayKey("");
+    setSavedMsg(
+      bi(
+        "Pengaturan disimpan ke .env dan langsung aktif.",
+        "Settings saved to .env and active immediately."
+      )
+    );
     await onRefresh();
   };
 
@@ -102,7 +198,12 @@ export const SettingsAssetsView: React.FC<{
     form.append("bucket", uploadBucket);
     const res = await fetch("/api/assets/upload", { method: "POST", body: form });
     if (res.ok) {
-      setAssetMsg(`Berhasil mengunggah ${file.name} ke ${uploadKind}/${uploadBucket}.`);
+      setAssetMsg(
+        bi(
+          `Berhasil mengunggah ${file.name} ke ${uploadKind}/${uploadBucket}.`,
+          `Uploaded ${file.name} to ${uploadKind}/${uploadBucket}.`
+        )
+      );
       await loadAssets();
     }
   };
@@ -111,11 +212,153 @@ export const SettingsAssetsView: React.FC<{
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Aset Audio &amp; Pengaturan API</h1>
-          <p className="page-subtitle">
-            Atur API key tanpa perlu membuka file <code>.env</code>, dengarkan
-            micro-SFX bawaan, dan tambahkan koleksi SFX/BGM pribadimu.
-          </p>
+          <h1 className="page-title">{t("settingsTitle")}</h1>
+          <p className="page-subtitle">{t("settingsSubtitle")}</p>
+        </div>
+      </div>
+
+      {/* TOP FULL-WIDTH CARD: Appearance (Dark/Light), Language (ID/EN), and Output Folder */}
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h2 className="card-title">
+          <Sliders size={16} /> {t("appPrefsTitle")}
+        </h2>
+
+        <div className="grid-even" style={{ marginBottom: 16 }}>
+          {/* Dark / Light Mode */}
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>{t("themeLabel")}</label>
+            <div className="seg-toggle">
+              <button
+                type="button"
+                className={`seg-btn ${theme === "dark" ? "active" : ""}`}
+                onClick={() => setTheme("dark")}
+              >
+                <Moon size={14} /> {t("themeDark")}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${theme === "light" ? "active" : ""}`}
+                onClick={() => setTheme("light")}
+              >
+                <Sun size={14} /> {t("themeLight")}
+              </button>
+            </div>
+          </div>
+
+          {/* Language: Bahasa Indonesia / English */}
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>
+              <Globe size={12} style={{ verticalAlign: "-1px", marginRight: 4 }} />
+              {t("langLabel")}
+            </label>
+            <div className="seg-toggle">
+              <button
+                type="button"
+                className={`seg-btn ${lang === "id" ? "active" : ""}`}
+                onClick={() => setLang("id")}
+              >
+                <Globe size={14} /> {t("langId")}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${lang === "en" ? "active" : ""}`}
+                onClick={() => setLang("en")}
+              >
+                <Globe size={14} /> {t("langEn")}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Project Output Folder Setting */}
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label>
+            {t("outputFolderLabel")}{" "}
+            <span className={`badge ${isCustomOutputDir ? "ok" : "neutral"}`}>
+              {isCustomOutputDir
+                ? t("outputFolderCustomTag")
+                : t("outputFolderDefaultTag")}
+            </span>
+          </label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              className="input"
+              style={{ flex: "1 1 320px", fontFamily: "var(--font-mono)", fontSize: 12.5 }}
+              value={outputDir}
+              placeholder={settings?.defaultOutputDir ?? ""}
+              onChange={(e) => setOutputDir(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={pickingFolder || savingFolder}
+              onClick={() => void handleBrowseFolder()}
+            >
+              <FolderOpen size={14} />{" "}
+              {pickingFolder ? t("pickingFolder") : t("browse")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={savingFolder}
+              onClick={() => void saveOutputFolder(outputDir)}
+            >
+              <Save size={14} /> {t("applyFolder")}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleOpenOutputFolder()}
+              title={t("openFolder")}
+            >
+              {t("open")}
+            </button>
+            {isCustomOutputDir && (
+              <button
+                type="button"
+                className="btn"
+                disabled={savingFolder}
+                onClick={() => void handleResetOutputFolder()}
+                title={settings?.defaultOutputDir}
+              >
+                <RotateCcw size={13} /> {t("resetDefault")}
+              </button>
+            )}
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 4 }}>
+            {t("outputFolderHint")}
+          </div>
+          {folderMsg && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: "7px 11px",
+                borderRadius: 8,
+                background: "var(--success-soft)",
+                color: "var(--success-ink)",
+                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Check size={14} /> {folderMsg}
+            </div>
+          )}
+          {folderErr && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: "7px 11px",
+                borderRadius: 8,
+                background: "var(--danger-soft)",
+                color: "var(--danger-ink)",
+                fontSize: 12,
+              }}
+            >
+              {folderErr}
+            </div>
+          )}
         </div>
       </div>
 
@@ -123,14 +366,15 @@ export const SettingsAssetsView: React.FC<{
         {/* LEFT: API Keys & Engine */}
         <div className="card">
           <h2 className="card-title">
-            <KeyRound size={16} /> Koneksi AI &amp; Transkrip (.env)
+            <KeyRound size={16} />{" "}
+            {bi("Koneksi AI & Transkrip (.env)", "AI & Transcription Connections (.env)")}
           </h2>
 
           <div className="field">
             <label>
               GEMINI_API_KEY{" "}
               <span className={`badge ${settings?.hasGeminiKey ? "ok" : "warn"}`}>
-                {settings?.hasGeminiKey ? "Terhubung" : "Belum Diisi"}
+                {settings?.hasGeminiKey ? t("connected") : t("notFilled")}
               </span>
             </label>
             <input
@@ -138,8 +382,11 @@ export const SettingsAssetsView: React.FC<{
               className="input"
               placeholder={
                 settings?.hasGeminiKey
-                  ? "Kosongkan jika tidak ingin mengganti key tersimpan"
-                  : "Masukkan Gemini API key..."
+                  ? bi(
+                      "Kosongkan jika tidak ingin mengganti key tersimpan",
+                      "Leave blank to keep existing saved key"
+                    )
+                  : bi("Masukkan Gemini API key...", "Enter Gemini API key...")
               }
               value={geminiKey}
               onChange={(e) => setGeminiKey(e.target.value)}
@@ -148,9 +395,9 @@ export const SettingsAssetsView: React.FC<{
 
           <div className="field">
             <label>
-              GROQ_API_KEY (Default STT Indo-English){" "}
+              GROQ_API_KEY ({bi("Default STT Indo-English", "Default Indo-English STT")}){" "}
               <span className={`badge ${settings?.hasGroqKey ? "ok" : "warn"}`}>
-                {settings?.hasGroqKey ? "Terhubung" : "Belum Diisi"}
+                {settings?.hasGroqKey ? t("connected") : t("notFilled")}
               </span>
             </label>
             <input
@@ -158,8 +405,11 @@ export const SettingsAssetsView: React.FC<{
               className="input"
               placeholder={
                 settings?.hasGroqKey
-                  ? "Kosongkan jika tidak ingin mengganti key tersimpan"
-                  : "Masukkan Groq API key..."
+                  ? bi(
+                      "Kosongkan jika tidak ingin mengganti key tersimpan",
+                      "Leave blank to keep existing saved key"
+                    )
+                  : bi("Masukkan Groq API key...", "Enter Groq API key...")
               }
               value={groqKey}
               onChange={(e) => setGroqKey(e.target.value)}
@@ -171,13 +421,13 @@ export const SettingsAssetsView: React.FC<{
               <label>
                 DEEPGRAM_API_KEY{" "}
                 <span className={`badge ${settings?.hasDeepgramKey ? "ok" : "neutral"}`}>
-                  {settings?.hasDeepgramKey ? "Aktif" : "Opsional"}
+                  {settings?.hasDeepgramKey ? t("active") : t("optional")}
                 </span>
               </label>
               <input
                 type="password"
                 className="input"
-                placeholder="Opsional..."
+                placeholder={bi("Opsional...", "Optional...")}
                 value={deepgramKey}
                 onChange={(e) => setDeepgramKey(e.target.value)}
               />
@@ -186,13 +436,13 @@ export const SettingsAssetsView: React.FC<{
               <label>
                 OPENAI_API_KEY{" "}
                 <span className={`badge ${settings?.hasOpenaiKey ? "ok" : "neutral"}`}>
-                  {settings?.hasOpenaiKey ? "Aktif" : "Opsional"}
+                  {settings?.hasOpenaiKey ? t("active") : t("optional")}
                 </span>
               </label>
               <input
                 type="password"
                 className="input"
-                placeholder="Opsional..."
+                placeholder={bi("Opsional...", "Optional...")}
                 value={openaiKey}
                 onChange={(e) => setOpenaiKey(e.target.value)}
               />
@@ -201,7 +451,7 @@ export const SettingsAssetsView: React.FC<{
 
           <div className="grid-even">
             <div className="field">
-              <label>Provider STT Aktif</label>
+              <label>{bi("Provider STT Aktif", "Active STT Provider")}</label>
               <select
                 className="select"
                 value={sttProvider}
@@ -209,14 +459,19 @@ export const SettingsAssetsView: React.FC<{
                   setSttProvider(e.target.value as SettingsState["sttProvider"])
                 }
               >
-                <option value="groq">Groq Whisper (Default — Cepat &amp; Akurat)</option>
+                <option value="groq">
+                  {bi(
+                    "Groq Whisper (Default — Cepat & Akurat)",
+                    "Groq Whisper (Default — Fast & Accurate)"
+                  )}
+                </option>
                 <option value="deepgram">Deepgram Nova-3</option>
                 <option value="gemini">Gemini Transcribe 1</option>
                 <option value="openai">OpenAI Whisper</option>
               </select>
             </div>
             <div className="field">
-              <label>Encoder Video FFmpeg</label>
+              <label>{bi("Encoder Video FFmpeg", "FFmpeg Video Encoder")}</label>
               <select
                 className="select"
                 value={encoder}
@@ -224,7 +479,9 @@ export const SettingsAssetsView: React.FC<{
                   setEncoder(e.target.value as SettingsState["ffmpegEncoder"])
                 }
               >
-                <option value="auto">Auto (GTX NVENC jika tersedia)</option>
+                <option value="auto">
+                  {bi("Auto (GPU NVENC jika tersedia)", "Auto (GPU NVENC if available)")}
+                </option>
                 <option value="nvenc">NVIDIA NVENC (GPU)</option>
                 <option value="libx264">libx264 (CPU)</option>
               </select>
@@ -233,7 +490,48 @@ export const SettingsAssetsView: React.FC<{
 
           <div className="grid-even">
             <div className="field">
-              <label>Model AI Director &amp; Vision QA</label>
+              <label>
+                PEXELS_API_KEY ({bi("Auto B-Roll Stock", "Auto B-Roll Stock")}){" "}
+                <span className={`badge ${settings?.hasPexelsKey ? "ok" : "neutral"}`}>
+                  {settings?.hasPexelsKey ? t("active") : t("optional")}
+                </span>
+              </label>
+              <input
+                type="password"
+                className="input"
+                placeholder={
+                  settings?.hasPexelsKey
+                    ? bi("Kosongkan untuk mempertahankan key", "Leave blank to keep saved key")
+                    : bi("Gratis dari pexels.com/api", "Free from pexels.com/api")
+                }
+                value={pexelsKey}
+                onChange={(e) => setPexelsKey(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>
+                PIXABAY_API_KEY ({bi("Auto B-Roll Stock", "Auto B-Roll Stock")}){" "}
+                <span className={`badge ${settings?.hasPixabayKey ? "ok" : "neutral"}`}>
+                  {settings?.hasPixabayKey ? t("active") : t("optional")}
+                </span>
+              </label>
+              <input
+                type="password"
+                className="input"
+                placeholder={
+                  settings?.hasPixabayKey
+                    ? bi("Kosongkan untuk mempertahankan key", "Leave blank to keep saved key")
+                    : bi("Gratis dari pixabay.com/api/docs", "Free from pixabay.com/api/docs")
+                }
+                value={pixabayKey}
+                onChange={(e) => setPixabayKey(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid-even">
+            <div className="field">
+              <label>{bi("Model AI Director & Vision QA", "AI Director & Vision QA Model")}</label>
               <input
                 className="input"
                 value={directorModel}
@@ -241,7 +539,7 @@ export const SettingsAssetsView: React.FC<{
               />
             </div>
             <div className="field">
-              <label>Model Ilustrasi Fallback (20%)</label>
+              <label>{bi("Model Ilustrasi & Motion B-Roll", "Illustration & Motion B-Roll Model")}</label>
               <input
                 className="input"
                 value={imageModel}
@@ -251,12 +549,21 @@ export const SettingsAssetsView: React.FC<{
           </div>
 
           <div className="field">
+            <label>{bi("Model AI Video B-Roll (Full Video Generation)", "AI Video B-Roll Model (Full Video Generation)")}</label>
+            <input
+              className="input"
+              value={videoModel}
+              onChange={(e) => setVideoModel(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
             <label>
-              Mode Performa Render &amp; RAM{" "}
+              {bi("Mode Performa Render & RAM", "Render Performance & RAM Mode")}{" "}
               {settings?.hardware && (
-                <span className="badge" style={{ marginLeft: 6 }}>
+                <span className="badge neutral" style={{ marginLeft: 6 }}>
                   PC: {settings.hardware.totalRamGb} GB RAM •{" "}
-                  {settings.hardware.cpuThreads} Thread
+                  {settings.hardware.cpuThreads} Threads
                 </span>
               )}
             </label>
@@ -270,21 +577,33 @@ export const SettingsAssetsView: React.FC<{
               }
             >
               <option value="auto">
-                Otomatis sesuai spek PC (Rekomendasi)
+                {bi(
+                  "Otomatis sesuai spek PC (Rekomendasi)",
+                  "Automatic based on PC specs (Recommended)"
+                )}
               </option>
               <option value="low">
-                Hemat RAM / Spek Rendah (4–8 GB RAM • 1 Worker • Cache 96 MB)
+                {bi(
+                  "Hemat RAM / Spek Rendah (4–8 GB RAM • 1 Worker • Cache 96 MB)",
+                  "Low RAM / Light Specs (4–8 GB RAM • 1 Worker • 96 MB Cache)"
+                )}
               </option>
               <option value="balanced">
-                Seimbang (8–16 GB RAM • 2 Worker • Cache 192 MB)
+                {bi(
+                  "Seimbang (8–16 GB RAM • 2 Worker • Cache 192 MB)",
+                  "Balanced (8–16 GB RAM • 2 Workers • 192 MB Cache)"
+                )}
               </option>
               <option value="fast">
-                Performa Tinggi (&gt;16 GB RAM • hingga 4 Worker)
+                {bi(
+                  "Performa Tinggi (>16 GB RAM • hingga 4 Worker)",
+                  "High Performance (>16 GB RAM • up to 4 Workers)"
+                )}
               </option>
             </select>
             {settings?.hardware && (
               <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 4 }}>
-                Aktif saat ini: {settings.hardware.label}
+                {bi("Aktif saat ini:", "Currently active:")} {settings.hardware.label}
               </div>
             )}
           </div>
@@ -296,7 +615,7 @@ export const SettingsAssetsView: React.FC<{
                 padding: "8px 12px",
                 borderRadius: 8,
                 background: "var(--success-soft)",
-                color: "#6ce3b1",
+                color: "var(--success-ink)",
                 fontSize: 12.5,
                 display: "flex",
                 alignItems: "center",
@@ -311,7 +630,7 @@ export const SettingsAssetsView: React.FC<{
             className="btn btn-primary"
             onClick={() => void handleSaveSettings()}
           >
-            <Save size={15} /> Simpan Pengaturan
+            <Save size={15} /> {bi("Simpan Pengaturan", "Save Settings")}
           </button>
         </div>
 
@@ -319,7 +638,8 @@ export const SettingsAssetsView: React.FC<{
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <div className="card">
             <h2 className="card-title">
-              <Volume2 size={16} /> Micro-SFX Bawaan &amp; Custom
+              <Volume2 size={16} />{" "}
+              {bi("Micro-SFX Bawaan & Custom", "Built-in & Custom Micro-SFX")}
             </h2>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {assets?.sfx.map((s) => (
@@ -328,7 +648,7 @@ export const SettingsAssetsView: React.FC<{
                   style={{
                     padding: "10px 12px",
                     borderRadius: 8,
-                    background: "#12141a",
+                    background: "var(--panel)",
                     border: "1px solid var(--border)",
                   }}
                 >
@@ -343,8 +663,14 @@ export const SettingsAssetsView: React.FC<{
                       <div style={{ fontWeight: 700, fontSize: 13 }}>{s.category}</div>
                       <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
                         {s.customFiles.length > 0
-                          ? `${s.customFiles.length} file SFX studio aktif (dirotasi otomatis)`
-                          : "Menggunakan micro-SFX sintetis bawaan"}
+                          ? bi(
+                              `${s.customFiles.length} file SFX studio aktif (dirotasi otomatis)`,
+                              `${s.customFiles.length} active studio SFX files (auto-rotated)`
+                            )
+                          : bi(
+                              "Menggunakan micro-SFX sintetis bawaan",
+                              "Using built-in synthesized micro-SFX"
+                            )}
                       </div>
                     </div>
                     {s.builtIn && (
@@ -356,7 +682,7 @@ export const SettingsAssetsView: React.FC<{
                           )
                         }
                       >
-                        <Volume2 size={13} /> Tes
+                        <Volume2 size={13} /> {t("test")}
                       </button>
                     )}
                   </div>
@@ -378,7 +704,7 @@ export const SettingsAssetsView: React.FC<{
                             padding: "3px 8px",
                             borderRadius: 6,
                             border: "1px solid var(--border-strong)",
-                            background: "rgba(255,255,255,0.04)",
+                            background: "var(--surface)",
                             fontSize: 11,
                             color: "var(--text)",
                             cursor: "pointer",
@@ -386,9 +712,9 @@ export const SettingsAssetsView: React.FC<{
                             alignItems: "center",
                             gap: 4,
                           }}
-                          title={`Putar ${cf.relPath}`}
+                          title={`${bi("Putar", "Play")} ${cf.relPath}`}
                         >
-                          <Volume2 size={10} color="#ffb895" />
+                          <Volume2 size={10} color="var(--accent)" />
                           {cf.name}
                         </button>
                       ))}
@@ -401,11 +727,12 @@ export const SettingsAssetsView: React.FC<{
 
           <div className="card">
             <h2 className="card-title">
-              <Music size={16} /> Unggah Koleksi SFX / BGM Pribadi
+              <Music size={16} />{" "}
+              {bi("Unggah Koleksi SFX / BGM Pribadi", "Upload Custom SFX / BGM")}
             </h2>
             <div className="grid-even">
               <div className="field">
-                <label>Jenis Aset</label>
+                <label>{bi("Jenis Aset", "Asset Type")}</label>
                 <select
                   className="select"
                   value={uploadKind}
@@ -420,7 +747,7 @@ export const SettingsAssetsView: React.FC<{
                 </select>
               </div>
               <div className="field">
-                <label>Kategori / Mood</label>
+                <label>{bi("Kategori / Mood", "Category / Mood")}</label>
                 <select
                   className="select"
                   value={uploadBucket}
@@ -451,7 +778,8 @@ export const SettingsAssetsView: React.FC<{
               className="btn"
               style={{ width: "100%", justifyContent: "center" }}
             >
-              <Upload size={15} /> Pilih File Audio (.wav / .mp3)
+              <Upload size={15} />{" "}
+              {bi("Pilih File Audio (.wav / .mp3)", "Choose Audio File (.wav / .mp3)")}
               <input
                 type="file"
                 accept="audio/*"
@@ -461,7 +789,7 @@ export const SettingsAssetsView: React.FC<{
             </label>
 
             {assetMsg && (
-              <div style={{ marginTop: 10, fontSize: 12, color: "#6ce3b1" }}>
+              <div style={{ marginTop: 10, fontSize: 12, color: "var(--success-ink)" }}>
                 {assetMsg}
               </div>
             )}
@@ -469,7 +797,7 @@ export const SettingsAssetsView: React.FC<{
             {assets && (
               <div style={{ marginTop: 14 }}>
                 <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 6 }}>
-                  BGM TERSEDIA:
+                  {bi("BGM TERSEDIA:", "AVAILABLE BGM:")}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                   {assets.bgm.map((b) => (
@@ -477,7 +805,7 @@ export const SettingsAssetsView: React.FC<{
                       key={b.mood}
                       className={`badge ${b.files.length > 0 ? "ok" : "neutral"}`}
                     >
-                      {b.mood}: {b.files.length} track
+                      {b.mood}: {b.files.length} {bi("track", "tracks")}
                     </span>
                   ))}
                 </div>

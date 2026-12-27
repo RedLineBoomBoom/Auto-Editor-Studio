@@ -1,0 +1,44 @@
+{
+  "id": "emerald-lime",
+  "name": "Emerald Lime 2.5D",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Dark forest-emerald glassmorphic UI with electric lime-green pill headers, glowing vector ribbons, NLE timeline cards, and 5-star rating badges.",
+  "register": "technical",
+  "intensity": "dynamic",
+  "layoutArchitecture": "lime-kinetic",
+  "surfaceStyle": "hairline-dark",
+  "colors": {
+    "canvasBg": "#09130D",
+    "canvasPattern": "rgba(114, 240, 62, 0.08)",
+    "surface": "#101E15",
+    "surfaceBorder": "rgba(114, 240, 62, 0.34)",
+    "textPrimary": "#FFFFFF",
+    "textMuted": "#98B3A0",
+    "accent": "#72F03E",
+    "accentSoft": "rgba(114, 240, 62, 0.16)",
+    "accentText": "#0A110C",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#72F03E",
+    "captionStroke": "rgba(6, 12, 8, 0.92)"
+  },
+  "typography": {
+    "displayFont": "Plus Jakarta Sans",
+    "serifFont": "Instrument Serif",
+    "captionScale": 1.0,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 22,
+    "talkingHeadShadow": true,
+    "splitRatioTop": 0.48
+  },
+  "audio": {
+    "bgmMood": "corporate",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -9,
+    "silenceThresholdMs": 360,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

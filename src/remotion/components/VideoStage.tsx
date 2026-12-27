@@ -7,7 +7,11 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { BrandKit } from "../../schema/brand.js";
-import type { SceneSegment, TimelineEDL } from "../../schema/timeline.js";
+import type {
+  GraphicOverlay,
+  SceneSegment,
+  TimelineEDL,
+} from "../../schema/timeline.js";
 import { CURVES, SAFE_ZONE, getRegisterMotion } from "../theme/motion.js";
 import type {
   ResolvedEditingStyle,
@@ -80,6 +84,53 @@ export function computeSplitMorph(opts: {
   return isCurrSplit ? 1 : 0;
 }
 
+/**
+ * Compute smooth [0..1] presence of any visible motion graphic at `nowSec`.
+ * Bridges short gaps (< 0.55s) so back-to-back graphics stay steady without jitter,
+ * and smoothly returns to 0 during real empty gaps so the video automatically zooms
+ * back into FULL-FRAME MONOLOGUE instead of leaving empty space on screen!
+ */
+export function computeGraphicPresence(
+  graphics: GraphicOverlay[],
+  nowSec: number
+): number {
+  const intervals = graphics
+    .filter((g) => g.type !== "chapter-pill" && g.endSec > g.startSec + 0.05)
+    .map((g) => ({ start: g.startSec, end: g.endSec }))
+    .sort((a, b) => a.start - b.start);
+
+  if (intervals.length === 0) return 0;
+
+  // Merge consecutive graphics separated by a brief < 0.55s pause
+  const merged: Array<{ start: number; end: number }> = [intervals[0]];
+  for (let i = 1; i < intervals.length; i++) {
+    const prev = merged[merged.length - 1];
+    const curr = intervals[i];
+    if (curr.start - prev.end < 0.55) {
+      prev.end = Math.max(prev.end, curr.end);
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+
+  let best = 0;
+  for (const iv of merged) {
+    if (nowSec < iv.start - 0.16 || nowSec > iv.end + 0.34) continue;
+    const enter = interpolate(nowSec, [iv.start - 0.14, iv.start + 0.28], [0, 1], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: CURVES.outExpo,
+    });
+    const exit = interpolate(nowSec, [iv.end - 0.12, iv.end + 0.32], [1, 0], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: CURVES.kitDrift,
+    });
+    best = Math.max(best, Math.min(enter, exit));
+  }
+  return best;
+}
+
 export const VideoStage: React.FC<{
   timeline: TimelineEDL;
   brand: BrandKit;
@@ -98,7 +149,9 @@ export const VideoStage: React.FC<{
   variation,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width: compW, height: compH } = useVideoConfig();
+  const isLandscape = compW > compH;
+  const isCompactRatio = compH < 1500 && !isLandscape;
   const motion = getRegisterMotion(brand.register);
 
   const activeScene = timeline.scenes[activeSceneIndex];
@@ -161,64 +214,106 @@ export const VideoStage: React.FC<{
   const isDarkSpotlight = effectiveStyle === "dark-spotlight";
   const isPaperCollage = effectiveStyle === "paper-collage";
   const isSketchBoard = effectiveStyle === "sketch-board";
+  const isLimeKinetic = effectiveStyle === "lime-kinetic";
+  const isSaasStudio = effectiveStyle === "saas-studio";
+  const isAppleKeynote = effectiveStyle === "apple-keynote";
   const isDomeStyle =
     effectiveStyle === "dome-infographic" || effectiveStyle === "data-cards";
 
+  // In "apple-keynote", split scenes are pure full-screen 3-zone dark slides (no talking-head box!)
   // In "data-cards", hide the bottom dome cleanly during full-screen animated-metric math breakdowns
   const hasFullMathActive =
-    effectiveStyle === "data-cards" &&
-    splitMorph > 0.5 &&
-    timeline.graphics.some(
-      (g) =>
-        g.type === "animated-metric" &&
-        nowSec >= g.startSec &&
-        nowSec <= g.endSec
-    );
+    (isAppleKeynote && splitMorph > 0.55) ||
+    (effectiveStyle === "data-cards" &&
+      splitMorph > 0.5 &&
+      timeline.graphics.some(
+        (g) =>
+          g.type === "animated-metric" &&
+          nowSec >= g.startSec &&
+          nowSec <= g.endSec
+      ));
 
-  const splitTopPx = Math.round(SAFE_ZONE.height * brand.frameStyle.splitRatioTop);
-  const pipMarginX = 52;
-  const pipBottomMargin = 200;
-  const pipWidth = SAFE_ZONE.width - pipMarginX * 2;
-  const pipHeight =
-    timeline.source.sourceAspect === "16:9"
-      ? Math.round(pipWidth * (9 / 16))
-      : SAFE_ZONE.height - splitTopPx - pipBottomMargin;
+  const splitTopPx = Math.round(compH * brand.frameStyle.splitRatioTop);
+  const pipMarginX = isLandscape ? 60 : 52;
+  const pipBottomMargin = isLandscape ? 120 : isCompactRatio ? 140 : 200;
+  const pipWidth = isLandscape
+    ? Math.round(compW * 0.45)
+    : compW - pipMarginX * 2;
+  const pipHeight = isLandscape
+    ? Math.round(compH * 0.68)
+    : timeline.source.sourceAspect === "16:9"
+      ? Math.min(
+          Math.round(compH - splitTopPx - pipBottomMargin),
+          Math.round(pipWidth * (9 / 16))
+        )
+      : Math.max(240, compH - splitTopPx - pipBottomMargin);
 
-  const pipTop =
-    timeline.source.sourceAspect === "16:9"
+  const pipLeft = isLandscape ? Math.round(compW - pipWidth - 68) : pipMarginX;
+  const pipTop = isLandscape
+    ? Math.round((compH - pipHeight) * 0.42)
+    : timeline.source.sourceAspect === "16:9"
       ? splitTopPx +
         Math.max(
-          20,
-          Math.round((SAFE_ZONE.height - splitTopPx - pipBottomMargin - pipHeight) * 0.22)
+          16,
+          Math.round((compH - splitTopPx - pipBottomMargin - pipHeight) * 0.22)
         )
       : splitTopPx;
 
   // Semicircular Bottom Dome geometry for "dome-infographic" & "data-cards"
-  const domeW = 1140;
-  const domeH = 680;
-  const domeLeft = Math.round((SAFE_ZONE.width - domeW) / 2);
-  const domeTop = SAFE_ZONE.height - domeH;
+  const domeW = isLandscape ? Math.round(compW * 0.48) : Math.round(compW * 1.055);
+  const domeH = isLandscape
+    ? Math.round(compH * 0.68)
+    : Math.round(compH * 0.354);
+  const domeLeft = isLandscape
+    ? Math.round(compW - domeW - 44)
+    : Math.round((compW - domeW) / 2);
+  const domeTop = compH - domeH;
 
   // In "motion-canvas", cutaway morphs speaker into a sleek circular avatar bubble
-  // (corner varies deterministically by variationSeed in generative mode!)
-  const avatarSize = 148;
+  const avatarSize = isLandscape ? 136 : isCompactRatio ? 124 : 148;
   const avatarLeft =
     variation.avatarCorner === "bottom-right"
-      ? SAFE_ZONE.width - SAFE_ZONE.right - avatarSize + 8
-      : SAFE_ZONE.left - 8;
-  const avatarTop = SAFE_ZONE.height - SAFE_ZONE.bottom - avatarSize - 170;
+      ? compW - (isLandscape ? 88 : SAFE_ZONE.right) - avatarSize + 8
+      : (isLandscape ? 88 : SAFE_ZONE.left) - 8;
+  const avatarTop = compH - (isLandscape ? 120 : isCompactRatio ? 150 : SAFE_ZONE.bottom + 170) - avatarSize;
 
   // In "paper-collage", cutaway places speaker inside a tilted white-bordered Polaroid frame!
-  const polaroidW = timeline.source.sourceAspect === "16:9" ? 840 : 620;
-  const polaroidH = timeline.source.sourceAspect === "16:9" ? 490 : 660;
-  const polaroidLeft = Math.round((SAFE_ZONE.width - polaroidW) / 2);
-  const polaroidTop = SAFE_ZONE.height - SAFE_ZONE.bottom - polaroidH - 135;
+  const polaroidW = isLandscape
+    ? Math.round(compW * 0.42)
+    : timeline.source.sourceAspect === "16:9"
+      ? Math.round(compW * 0.78)
+      : Math.round(compW * 0.57);
+  const polaroidH = isLandscape
+    ? Math.round(compH * 0.62)
+    : Math.min(Math.round(compH * 0.42), timeline.source.sourceAspect === "16:9" ? 490 : 660);
+  const polaroidLeft = isLandscape
+    ? Math.round(compW - polaroidW - 72)
+    : Math.round((compW - polaroidW) / 2);
+  const polaroidTop = isLandscape
+    ? Math.round((compH - polaroidH) * 0.42)
+    : compH - (isCompactRatio ? 140 : SAFE_ZONE.bottom + 135) - polaroidH;
 
-  // In "dark-spotlight", speaker sits cinematically in the lower 58% emerging from pure black overhead cone!
-  const spotBoxTop = isDarkSpotlight ? Math.round(SAFE_ZONE.height * 0.42) : 0;
-  const spotBoxH = isDarkSpotlight
-    ? SAFE_ZONE.height - spotBoxTop
-    : SAFE_ZONE.height;
+  // In "dark-spotlight", speaker sits cinematically in the lower portion emerging from pure black overhead cone!
+  const spotBoxTop = isDarkSpotlight
+    ? Math.round(compH * (isLandscape ? 0.25 : 0.42))
+    : 0;
+  const spotBoxH = isDarkSpotlight ? compH - spotBoxTop : compH;
+
+  // In "saas-studio", cutaway nests the talking-head neatly into a soft-shadow rounded preview card
+  const saasCardW = isLandscape
+    ? Math.round(compW * 0.44)
+    : timeline.source.sourceAspect === "16:9"
+      ? Math.round(compW * 0.8)
+      : Math.round(compW * 0.5);
+  const saasCardH = isLandscape
+    ? Math.round(compH * 0.62)
+    : Math.min(Math.round(compH * 0.38), timeline.source.sourceAspect === "16:9" ? 484 : 560);
+  const saasCardLeft = isLandscape
+    ? Math.round(compW - saasCardW - 68)
+    : Math.round((compW - saasCardW) / 2);
+  const saasCardTop = isLandscape
+    ? Math.round((compH - saasCardH) * 0.44)
+    : compH - (isCompactRatio ? 130 : SAFE_ZONE.bottom + 125) - saasCardH;
 
   const targetLeft = isMotionCanvas
     ? avatarLeft
@@ -226,74 +321,112 @@ export const VideoStage: React.FC<{
       ? domeLeft
       : isPaperCollage
         ? polaroidLeft
-        : isDarkSpotlight
-          ? 0
-          : pipMarginX;
+        : isSaasStudio
+          ? saasCardLeft
+          : isDarkSpotlight
+            ? 0
+            : pipLeft;
   const targetTop = isMotionCanvas
     ? avatarTop
     : isDomeStyle
       ? domeTop
       : isPaperCollage
         ? polaroidTop
-        : isDarkSpotlight
-          ? spotBoxTop
-          : pipTop;
+        : isSaasStudio
+          ? saasCardTop
+          : isDarkSpotlight
+            ? spotBoxTop
+            : pipTop;
   const targetW = isMotionCanvas
     ? avatarSize
     : isDomeStyle
       ? domeW
       : isPaperCollage
         ? polaroidW
-        : isDarkSpotlight
-          ? SAFE_ZONE.width
-          : pipWidth;
+        : isSaasStudio
+          ? saasCardW
+          : isDarkSpotlight
+            ? compW
+            : pipWidth;
   const targetH = isMotionCanvas
     ? avatarSize
     : isDomeStyle
       ? domeH
       : isPaperCollage
         ? polaroidH
-        : isDarkSpotlight
-          ? spotBoxH
-          : pipHeight;
+        : isSaasStudio
+          ? saasCardH
+          : isDarkSpotlight
+            ? spotBoxH
+            : pipHeight;
   const targetRadius = isMotionCanvas
     ? avatarSize / 2
     : isDomeStyle
-      ? 560
+      ? Math.round(domeW / 2)
       : isPaperCollage
         ? 14
-        : isDarkSpotlight
-          ? 0
-          : isSketchBoard
-            ? 8
-            : brand.frameStyle.cornerRadius;
+        : isSaasStudio
+          ? 24
+          : isDarkSpotlight
+            ? 0
+            : isSketchBoard
+              ? 8
+              : brand.frameStyle.cornerRadius;
 
-  // Continuously morphed frame geometry
+  // Continuously morphed frame geometry (0 = ALWAYS full-frame monologue zoom, 1 = split/spotlight stage!)
   const boxLeft = interpolate(splitMorph, [0, 1], [0, targetLeft]);
-  const boxTop = interpolate(
-    splitMorph,
-    [0, 1],
-    [isDarkSpotlight ? spotBoxTop : 0, targetTop]
-  );
-  const boxWidth = interpolate(splitMorph, [0, 1], [SAFE_ZONE.width, targetW]);
-  const boxHeight = interpolate(
-    splitMorph,
-    [0, 1],
-    [isDarkSpotlight ? spotBoxH : SAFE_ZONE.height, targetH]
-  );
+  const boxTop = interpolate(splitMorph, [0, 1], [0, targetTop]);
+  const boxWidth = interpolate(splitMorph, [0, 1], [compW, targetW]);
+  const boxHeight = interpolate(splitMorph, [0, 1], [compH, targetH]);
   const boxRadius = interpolate(splitMorph, [0, 1], [0, targetRadius]);
   const polaroidRotateDeg = isPaperCollage
     ? splitMorph * variation.cardTiltDeg
     : 0;
 
-  // Compute mathematically dead-centered object-position for current morphed box
+  // Compute mathematically dead-centered object-position for current morphed box.
+  // CRITICAL GUARD: On 16:9 multi-speaker shots inside a tall/square box (ratio < 1.35),
+  // NEVER center on the empty wall between speakers — snap to an actual speaker's face!
+  // Inside a wide ~16:9 card (ratio >= 1.35, e.g. saas-studio, sketch-board, dome),
+  // center on the speakers' midpoint so BOTH speakers are cleanly visible together!
+  let effectiveFocusX = liveFocusX;
+  let effectiveFocusY = liveFocusY;
+  const boxRatio = boxWidth / Math.max(1, boxHeight);
+  if (
+    timeline.source.sourceAspect === "16:9" &&
+    activeShot?.speakers &&
+    activeShot.speakers.length >= 2
+  ) {
+    if (boxRatio >= 1.35) {
+      const avgX =
+        activeShot.speakers.reduce((acc, sp) => acc + sp.focusX, 0) /
+        activeShot.speakers.length;
+      const avgY =
+        activeShot.speakers.reduce((acc, sp) => acc + sp.focusY, 0) /
+        activeShot.speakers.length;
+      effectiveFocusX = avgX;
+      effectiveFocusY = avgY;
+    } else {
+      let nearest = activeShot.speakers[0];
+      let bestDist = Math.abs(nearest.focusX - liveFocusX);
+      for (const sp of activeShot.speakers) {
+        const d = Math.abs(sp.focusX - liveFocusX);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = sp;
+        }
+      }
+      effectiveFocusX = nearest.focusX;
+      effectiveFocusY = nearest.focusY;
+    }
+  }
+
   const objPosX = computeDeadCenterObjectPosX(
-    liveFocusX,
+    effectiveFocusX,
     timeline.source.sourceAspect,
     boxWidth,
     boxHeight
   );
-  const objPosY = Math.round(Math.max(0.18, Math.min(0.62, liveFocusY)) * 100);
+  const objPosY = Math.round(Math.max(0.18, Math.min(0.62, effectiveFocusY)) * 100);
 
   const isBroll =
     activeScene.layout === "broll-cutaway" && Boolean(activeScene.brollPath);
@@ -332,9 +465,9 @@ export const VideoStage: React.FC<{
         </AbsoluteFill>
       )}
 
-      {/* DARK SPOTLIGHT NOIR OVERHEAD VOLUMETRIC CONE BEAM */}
-      {isDarkSpotlight && (
-        <AbsoluteFill style={{ pointerEvents: "none", zIndex: 2 }}>
+      {/* DARK SPOTLIGHT NOIR OVERHEAD VOLUMETRIC CONE BEAM (fades cleanly out during full-frame monologue!) */}
+      {isDarkSpotlight && splitMorph > 0.01 && (
+        <AbsoluteFill style={{ pointerEvents: "none", zIndex: 2, opacity: splitMorph }}>
           <div
             style={{
               position: "absolute",
@@ -374,8 +507,88 @@ export const VideoStage: React.FC<{
         />
       )}
 
-      {/* Primary Talking-Head Video Layer (continuously morphed, never hard-jumps!) */}
-      {!isBroll && !hasFullMathActive && (
+      {/* Primary Talking-Head Video Layer:
+          - 1 person (or graphic split active): continuously morphed full-frame <-> graphic stage
+          - 2-3 speakers detected in 16:9 shot during full-frame monologue (splitMorph < 0.25):
+            AUTOMATIC MULTI-SPEAKER SPLIT SCREEN filling 100% of the vertical frame (ZERO empty space!) */}
+      {!isBroll && !hasFullMathActive && (() => {
+        const multiSpeakers =
+          !isLandscape &&
+          timeline.source.sourceAspect === "16:9" &&
+          splitMorph < 0.25 &&
+          activeShot?.speakers &&
+          activeShot.speakers.length >= 2
+            ? activeShot.speakers.slice(0, 3)
+            : null;
+
+        if (multiSpeakers && multiSpeakers.length >= 2) {
+          const panelCount = multiSpeakers.length;
+          const panelH = Math.ceil(compH / panelCount);
+          const panelOpacity = Math.max(0, Math.min(1, 1 - splitMorph * 4));
+          return (
+            <AbsoluteFill style={{ opacity: panelOpacity, overflow: "hidden" }}>
+              {multiSpeakers.map((sp, spIdx) => {
+                const spPosX = computeDeadCenterObjectPosX(
+                  sp.focusX,
+                  "16:9",
+                  compW,
+                  panelH
+                );
+                const spPosY = Math.round(
+                  Math.max(0.16, Math.min(0.62, sp.focusY)) * 100
+                );
+                const spScale = Number((scale * 1.16).toFixed(4));
+                return (
+                  <div
+                    key={`sp-panel-${spIdx}`}
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: spIdx * panelH,
+                      height: panelH,
+                      overflow: "hidden",
+                      borderTop:
+                        spIdx > 0
+                          ? `3px solid ${brand.colors.accent}`
+                          : "none",
+                      boxShadow:
+                        spIdx > 0 ? "0 -6px 18px rgba(0,0,0,0.45)" : "none",
+                    }}
+                  >
+                    <OffthreadVideo
+                      src={timeline.source.talkingHeadUrl}
+                      muted
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
+                        objectPosition: `${spPosX}% ${spPosY}%`,
+                        transform: `scale(${spScale})`,
+                        transformOrigin: `${spPosX}% ${spPosY}%`,
+                      }}
+                    />
+                  </div>
+                );
+              })}
+              {/* Clean bottom contrast scrim for razor-sharp subtitles */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: Math.round(compH * 0.34),
+                  background:
+                    "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.48) 55%, rgba(0,0,0,0.78) 100%)",
+                  pointerEvents: "none",
+                }}
+              />
+            </AbsoluteFill>
+          );
+        }
+
+        return (
         <div
           style={{
             position: "absolute",
@@ -397,22 +610,30 @@ export const VideoStage: React.FC<{
               : splitMorph > 0.05
                 ? isMotionCanvas
                   ? `4px solid ${brand.colors.accent}`
-                  : isDomeStyle
-                    ? `5px solid ${brand.colors.accent}`
-                    : isPaperCollage
-                      ? "14px solid #FAF9F6"
-                      : isSketchBoard
-                        ? `3px solid ${brand.colors.textPrimary}`
-                        : `1.5px solid ${brand.colors.surfaceBorder}`
+                  : isLimeKinetic
+                    ? `3px solid ${brand.colors.accent}`
+                    : isSaasStudio
+                      ? "2px solid rgba(17, 24, 39, 0.1)"
+                      : isDomeStyle
+                        ? `5px solid ${brand.colors.accent}`
+                        : isPaperCollage
+                          ? "14px solid #FAF9F6"
+                          : isSketchBoard
+                            ? `3px solid ${brand.colors.textPrimary}`
+                            : `1.5px solid ${brand.colors.surfaceBorder}`
                 : "none",
             boxShadow: isDarkSpotlight
               ? "none"
               : splitMorph > 0.05 && brand.frameStyle.talkingHeadShadow
                 ? isSketchBoard
                   ? `${variation.sketchShadowSign * 10}px 10px 0px ${brand.colors.textPrimary}`
-                  : isPaperCollage
-                    ? "0 26px 56px rgba(0, 0, 0, 0.32)"
-                    : `0 20px 48px rgba(0, 0, 0, ${(0.28 * splitMorph).toFixed(3)})`
+                  : isLimeKinetic
+                    ? `0 22px 54px rgba(0, 0, 0, 0.5), 0 0 28px ${brand.colors.accentSoft}`
+                    : isSaasStudio
+                      ? "0 18px 42px rgba(15, 23, 42, 0.14)"
+                      : isPaperCollage
+                        ? "0 26px 56px rgba(0, 0, 0, 0.32)"
+                        : `0 20px 48px rgba(0, 0, 0, ${(0.28 * splitMorph).toFixed(3)})`
                 : "none",
           }}
         >
@@ -429,8 +650,8 @@ export const VideoStage: React.FC<{
             }}
           />
 
-          {/* Seamless top-feathered noir mask in Dark Spotlight mode so speaker emerges out of darkness */}
-          {isDarkSpotlight && (
+          {/* Seamless top-feathered noir mask in Dark Spotlight mode (fades out cleanly during full-frame monologue!) */}
+          {isDarkSpotlight && splitMorph > 0.01 && (
             <>
               <div
                 style={{
@@ -439,6 +660,7 @@ export const VideoStage: React.FC<{
                   right: 0,
                   top: 0,
                   height: 300,
+                  opacity: splitMorph,
                   background:
                     "linear-gradient(180deg, #050608 0%, rgba(5,6,8,0.82) 32%, rgba(5,6,8,0) 100%)",
                   pointerEvents: "none",
@@ -448,6 +670,7 @@ export const VideoStage: React.FC<{
                 style={{
                   position: "absolute",
                   inset: 0,
+                  opacity: splitMorph,
                   background:
                     "radial-gradient(ellipse 72% 85% at 50% 55%, rgba(0,0,0,0) 46%, rgba(5,6,8,0.82) 100%)",
                   pointerEvents: "none",
@@ -456,8 +679,8 @@ export const VideoStage: React.FC<{
             </>
           )}
 
-          {/* Smooth bottom contrast scrim fades out cleanly during split morph */}
-          {!isDarkSpotlight && splitMorph < 0.98 && (
+          {/* Smooth bottom contrast scrim keeps captions crisp during full-frame monologue (including Dark Spotlight!) */}
+          {splitMorph < 0.98 && (
             <div
               style={{
                 position: "absolute",
@@ -473,7 +696,8 @@ export const VideoStage: React.FC<{
             />
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* B-Roll Cutaway Layer with smooth cross-reveal */}
       {isBroll && activeScene.brollPath && (

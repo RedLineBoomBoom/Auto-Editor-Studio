@@ -37,7 +37,9 @@ export const MixedTypographyCaptions: React.FC<{
   variation,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames, width: compW, height: compH } = useVideoConfig();
+  const isLandscape = compW > compH;
+  const isCompactRatio = compH < 1500 && !isLandscape;
   const nowSec = frame / fps;
 
   const activeIndex = captions.findIndex(
@@ -56,6 +58,10 @@ export const MixedTypographyCaptions: React.FC<{
   const isSketchBoard = effectiveStyle === "sketch-board";
   const isDomeStyle =
     effectiveStyle === "dome-infographic" || effectiveStyle === "data-cards";
+  const isNewKeynoteOrSaas =
+    effectiveStyle === "saas-studio" ||
+    effectiveStyle === "apple-keynote" ||
+    effectiveStyle === "lime-kinetic";
   const onCanvasBackdrop =
     !isDarkSpotlight &&
     splitMorph > 0.55 &&
@@ -63,32 +69,44 @@ export const MixedTypographyCaptions: React.FC<{
       isPaperCollage ||
       isSketchBoard ||
       isDomeStyle ||
+      isNewKeynoteOrSaas ||
       sourceAspect === "16:9");
   const scale = brand.typography.captionScale;
-  const baseFontSize = Math.round(64 * scale);
+  const ratioFontFactor = isLandscape ? 0.8 : isCompactRatio ? 0.82 : 1.0;
+  const baseFontSize = Math.round(64 * scale * ratioFontFactor);
 
   // Compute exact bottom edge of the 16:9 split video box so 1-line AND 2-line captions
-  // anchor from TOP cleanly 46px below the video frame and NEVER collide upward into the video!
-  const splitTopPx = Math.round(SAFE_ZONE.height * brand.frameStyle.splitRatioTop);
-  const pipWidth = SAFE_ZONE.width - 52 * 2;
+  // anchor cleanly without colliding upward into the video!
+  const splitTopPx = Math.round(compH * brand.frameStyle.splitRatioTop);
+  const pipWidth = compW - 52 * 2;
   const pipHeight = Math.round(pipWidth * (9 / 16));
   const pipTop =
     splitTopPx +
     Math.max(
       20,
-      Math.round((SAFE_ZONE.height - splitTopPx - 200 - pipHeight) * 0.22)
+      Math.round((compH - splitTopPx - 200 - pipHeight) * 0.22)
     );
   const pipBottomPx = pipTop + pipHeight;
 
-  const targetSplitBottom =
-    isMotionCanvas || isPaperCollage || isSketchBoard
-      ? SAFE_ZONE.bottom - 18
-      : SAFE_ZONE.bottom - 135;
+  const targetSplitBottom = isLandscape
+    ? 64
+    : isCompactRatio
+      ? 56
+      : isMotionCanvas || isPaperCollage || isSketchBoard || isNewKeynoteOrSaas
+        ? SAFE_ZONE.bottom - 18
+        : SAFE_ZONE.bottom - 135;
+  const defaultFullBottom = isLandscape ? 72 : isCompactRatio ? 66 : SAFE_ZONE.bottom + 8;
   const bottomPx = isDarkSpotlight
-    ? SAFE_ZONE.bottom + 14
-    : interpolate(splitMorph, [0, 1], [SAFE_ZONE.bottom + 8, targetSplitBottom]);
+    ? isLandscape
+      ? 72
+      : isCompactRatio
+        ? 68
+        : SAFE_ZONE.bottom + 14
+    : interpolate(splitMorph, [0, 1], [defaultFullBottom, targetSplitBottom]);
 
-  const sideMargin = interpolate(splitMorph, [0, 1], [110, 76]);
+  const sideMargin = isLandscape
+    ? 180
+    : interpolate(splitMorph, [0, 1], [110, 76]);
 
   // Subtle chunk arrival lift (crisp 5-frame editorial settle)
   const chunkStartFrame = Math.round(activeChunk.startSec * fps);
@@ -122,11 +140,19 @@ export const MixedTypographyCaptions: React.FC<{
   const exitScale = 1 - exitProgress * 0.025;
 
   const verticalStyle: React.CSSProperties =
-    isDomeStyle && onCanvasBackdrop
-      ? { top: 1055 }
-      : !isMotionCanvas && !isDarkSpotlight && !isPaperCollage && onCanvasBackdrop
-        ? { top: pipBottomPx + 46 }
-        : { bottom: bottomPx };
+    isLandscape || isCompactRatio
+      ? { bottom: bottomPx }
+      : isDomeStyle && onCanvasBackdrop
+        ? { top: 1055 }
+        : effectiveStyle === "apple-keynote" && onCanvasBackdrop
+          ? { top: 1380 }
+          : !isMotionCanvas &&
+              !isDarkSpotlight &&
+              !isPaperCollage &&
+              !isNewKeynoteOrSaas &&
+              onCanvasBackdrop
+            ? { top: pipBottomPx + 46 }
+            : { bottom: bottomPx };
 
   // Use 2-tier hierarchy in motion-canvas, dark-spotlight, paper-collage, and dome/data styles!
   const useTwoTier =

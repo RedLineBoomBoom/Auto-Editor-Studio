@@ -12,6 +12,11 @@ export interface BRollClipIndex {
   durationSec: number;
   summary: string;
   tags: string[];
+  /** Optional target window when sourced by the AI Auto B-Roll Agent */
+  suggestedStartSec?: number;
+  suggestedEndSec?: number;
+  suggestedLabel?: string;
+  source?: "user" | "pexels" | "pixabay" | "openverse" | "wikimedia" | "ai-motion" | "ai-video";
 }
 
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".mkv", ".webm", ".m4v"]);

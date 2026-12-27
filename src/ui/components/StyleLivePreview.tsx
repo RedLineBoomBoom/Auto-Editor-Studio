@@ -4,7 +4,12 @@ import {
   resolveSceneEffectiveStyle,
   resolveVariationProfile,
 } from "../../remotion/theme/variation";
-import type { BrandKit, EditingStyle, StyleMode } from "../types";
+import type {
+  BrandKit,
+  EditingStyle,
+  OutputAspectRatio,
+  StyleMode,
+} from "../types";
 
 const STYLE_LABELS: Record<string, string> = {
   "editorial-split": "Editorial Split-Screen",
@@ -14,6 +19,9 @@ const STYLE_LABELS: Record<string, string> = {
   "sketch-board": "Sketch Board Editorial",
   "dome-infographic": "Dome Arch Infographic",
   "data-cards": "Data Cards & Visual Math",
+  "lime-kinetic": "Emerald Lime 2.5D",
+  "saas-studio": "White SaaS Dashboard",
+  "apple-keynote": "Apple Dark Keynote",
 };
 
 function getBackdropStyle(brand: BrandKit): React.CSSProperties {
@@ -63,6 +71,7 @@ export interface StyleLivePreviewProps {
   styleMode: StyleMode;
   editingStyle: EditingStyle;
   variationSeed: number;
+  aspectRatio?: OutputAspectRatio;
   isActive: boolean;
   onShuffleSeed?: () => void;
 }
@@ -72,6 +81,7 @@ export const StyleLivePreview: React.FC<StyleLivePreviewProps> = ({
   styleMode,
   editingStyle,
   variationSeed,
+  aspectRatio = "9:16",
   isActive,
   onShuffleSeed,
 }) => {
@@ -159,8 +169,13 @@ export const StyleLivePreview: React.FC<StyleLivePreviewProps> = ({
           gap: 8,
         }}
       >
-        <div style={{ fontSize: 13.5, fontWeight: 800 }}>
-          Live Preview Gambaran Render
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 800 }}>
+            Live Preview Gambaran Render
+          </span>
+          <span className="badge neutral" style={{ fontSize: 10.5 }}>
+            {aspectRatio}
+          </span>
         </div>
         <div style={{ display: "flex", gap: 6 }}>
           {styleMode === "generative" && onShuffleSeed && (
@@ -204,7 +219,8 @@ export const StyleLivePreview: React.FC<StyleLivePreviewProps> = ({
             overflow: "hidden",
             position: "relative",
             border: "2px solid var(--border-strong)",
-            boxShadow: "0 18px 40px rgba(0,0,0,0.48)",
+            boxShadow: "var(--phone-shadow)",
+            marginBottom: 4,
             ...(effectiveStyle === "dark-spotlight"
               ? {
                   background: `radial-gradient(ellipse ${variation.spotlightWidthPct}% 58% at ${50 + variation.spotlightOffsetPct}% -2%, rgba(255,248,236,0.24) 0%, rgba(255,240,220,0.06) 44%, #050608 78%)`,
@@ -928,6 +944,195 @@ export const StyleLivePreview: React.FC<StyleLivePreviewProps> = ({
           )}
 
           {/* 7. CLASSIC EDITORIAL SPLIT */}
+          {effectiveStyle === "lime-kinetic" && !isHookView && (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background:
+                    "radial-gradient(ellipse 85% 60% at 50% 15%, #132A1B 0%, #09130D 68%)",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 32,
+                  left: 11,
+                  right: 11,
+                  borderRadius: 10,
+                  backgroundColor: "rgba(13,25,17,0.92)",
+                  border: `1.5px solid ${brand.colors.accent}`,
+                  padding: "8px 9px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5,
+                  animation: "previewCardIn 460ms cubic-bezier(0.16,1,0.3,1) both",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, fontWeight: 800, color: "#fff" }}>
+                  <span>● Timeline</span>
+                  <span style={{ color: brand.colors.accent }}>00:03</span>
+                </div>
+                {["Hook", "B-roll", "A-roll"].map((lbl, i) => (
+                  <div
+                    key={lbl}
+                    style={{
+                      height: 14,
+                      marginLeft: i * 10,
+                      borderRadius: 4,
+                      backgroundColor: i === 0 ? brand.colors.accent : "rgba(114,240,62,0.18)",
+                      color: i === 0 ? "#0A110C" : "#fff",
+                      fontSize: 7.5,
+                      fontWeight: 800,
+                      display: "flex",
+                      alignItems: "center",
+                      paddingLeft: 6,
+                    }}
+                  >
+                    {lbl}
+                  </div>
+                ))}
+              </div>
+              <div
+                style={{
+                  position: "absolute",
+                  left: 12,
+                  right: 12,
+                  top: 156,
+                  height: 112,
+                  borderRadius: 10,
+                  border: `1.5px solid ${brand.colors.accent}`,
+                  background: "radial-gradient(circle at 50% 42%, #24402e 0%, #0c1710 85%)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "rgba(255,255,255,0.45)",
+                  fontSize: 7.5,
+                  fontWeight: 700,
+                }}
+              >
+                TALKING HEAD 2.5D
+              </div>
+            </>
+          )}
+
+          {effectiveStyle === "saas-studio" && !isHookView && (
+            <>
+              <div style={{ position: "absolute", inset: 0, backgroundColor: "#FFFFFF" }} />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 30,
+                  left: 10,
+                  right: 10,
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: 5,
+                  animation: "previewCardIn 460ms cubic-bezier(0.16,1,0.3,1) both",
+                }}
+              >
+                {[
+                  { bg: "#FDECEC", bd: "#F5B7B1", t: "01" },
+                  { bg: "#FDF2E3", bd: "#F3CFA4", t: "02" },
+                  { bg: "#E8F8EC", bd: brand.colors.accent, t: "03" },
+                ].map((col) => (
+                  <div
+                    key={col.t}
+                    style={{
+                      borderRadius: 8,
+                      backgroundColor: col.bg,
+                      border: `1.5px solid ${col.bd}`,
+                      padding: "8px 4px",
+                      minHeight: 96,
+                      textAlign: "center",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span style={{ fontSize: 7, fontWeight: 800, color: "#6B7280" }}>STEP {col.t}</span>
+                    <span style={{ backgroundColor: "#fff", borderRadius: 5, padding: "6px 2px", fontSize: 7.5, fontWeight: 800, color: "#111827" }}>
+                      SaaS Card
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div
+                style={{
+                  position: "absolute",
+                  left: 14,
+                  right: 14,
+                  top: 146,
+                  height: 112,
+                  borderRadius: 10,
+                  border: "1px solid rgba(17,24,39,0.12)",
+                  background: "radial-gradient(circle at 50% 42%, #334155 0%, #0f172a 85%)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "rgba(255,255,255,0.48)",
+                  fontSize: 7.5,
+                  fontWeight: 700,
+                }}
+              >
+                VIDEO IN SAAS CARD
+              </div>
+            </>
+          )}
+
+          {effectiveStyle === "apple-keynote" && !isHookView && (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background:
+                    "radial-gradient(ellipse 82% 48% at 50% 18%, rgba(10,132,255,0.22) 0%, rgba(6,24,43,0.58) 45%, #03060B 82%)",
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 46,
+                  left: 12,
+                  right: 12,
+                  textAlign: "center",
+                  animation: "previewCardIn 460ms cubic-bezier(0.16,1,0.3,1) both",
+                }}
+              >
+                <span style={{ padding: "2px 6px", borderRadius: 999, backgroundColor: brand.colors.accent, color: "#fff", fontSize: 7.5, fontWeight: 800 }}>
+                  01
+                </span>
+                <div style={{ fontFamily: displayFontCss, fontSize: 17, fontWeight: 900, color: brand.colors.accent, marginTop: 4 }}>
+                  Aturan
+                </div>
+              </div>
+              <div
+                style={{
+                  position: "absolute",
+                  top: 116,
+                  left: 12,
+                  right: 12,
+                  borderRadius: 12,
+                  backgroundColor: "#12151C",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  padding: "11px 10px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                {["Maksimal 2 warna", "Animasi halus"].map((r) => (
+                  <div key={r} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ width: 13, height: 13, borderRadius: 999, backgroundColor: brand.colors.accent, color: "#fff", fontSize: 8, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>✓</span>
+                    <span style={{ fontSize: 9, fontWeight: 700, color: "#fff" }}>{r}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
           {effectiveStyle === "editorial-split" && !isHookView && (
             <>
               <div
@@ -1019,7 +1224,7 @@ export const StyleLivePreview: React.FC<StyleLivePreviewProps> = ({
             <div style={{ fontSize: 14, fontWeight: 800, marginTop: 3 }}>
               {brand.name}
             </div>
-            <div style={{ fontSize: 12, color: "#ffb895", fontWeight: 600, marginTop: 2 }}>
+            <div style={{ fontSize: 12, color: "var(--accent-ink)", fontWeight: 600, marginTop: 2 }}>
               {styleMode === "static"
                 ? `Statis • ${STYLE_LABELS[effectiveStyle] ?? effectiveStyle}`
                 : editingStyle === "auto-mix"

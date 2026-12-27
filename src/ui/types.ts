@@ -5,6 +5,7 @@ import type {
   CaptionChunk,
   EditingStyle,
   GraphicOverlay,
+  OutputAspectRatio,
   SceneSegment,
   SfxEvent,
   SfxType,
@@ -19,6 +20,7 @@ export type {
   EditingStyle,
   ExportOptions,
   GraphicOverlay,
+  OutputAspectRatio,
   SceneSegment,
   SfxEvent,
   SfxType,
@@ -39,19 +41,31 @@ export interface HardwareProfileInfo {
   label: string;
 }
 
+export type AutoBRollMode =
+  | "off"
+  | "hybrid"
+  | "stock"
+  | "ai-motion"
+  | "ai-video";
+
 export interface SettingsState {
   hasGeminiKey: boolean;
   hasGroqKey: boolean;
   hasDeepgramKey: boolean;
   hasOpenaiKey: boolean;
+  hasPexelsKey?: boolean;
+  hasPixabayKey?: boolean;
   sttProvider: "groq" | "deepgram" | "openai" | "gemini";
   geminiDirectorModel: string;
   geminiVisionModel: string;
   geminiImageModel: string;
+  geminiVideoModel?: string;
   groqSttModel: string;
   ffmpegEncoder: "auto" | "nvenc" | "libx264";
   perfMode?: "auto" | "low" | "balanced" | "fast";
   hardware?: HardwareProfileInfo;
+  outputDir?: string;
+  defaultOutputDir?: string;
 }
 
 export interface ProjectSummary {

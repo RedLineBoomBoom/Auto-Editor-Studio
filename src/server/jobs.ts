@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import type { AutoBRollMode } from "../pipeline/autoBroll.js";
 import type { StitchedSourceRange } from "../pipeline/stitcher.js";
 import {
   buildNonRepeatingBrandPlan,
@@ -15,8 +16,8 @@ import {
   type TimelineEDL,
 } from "../schema/timeline.js";
 import {
-  PROJECTS_DIR,
   ensureDir,
+  getProjectsDir,
   listBrandIds,
   loadBrandKit,
 } from "../utils/config.js";
@@ -107,7 +108,7 @@ class JobManager extends EventEmitter {
     const base = `${baseSlug}-clip-${clipIndex}`;
     let candidate = base;
     let suffix = 2;
-    while (fs.existsSync(path.join(PROJECTS_DIR, candidate))) {
+    while (fs.existsSync(path.join(getProjectsDir(), candidate))) {
       candidate = `${base}-${suffix}`;
       suffix++;
     }
@@ -130,6 +131,10 @@ class JobManager extends EventEmitter {
     sourceWindow?: TimelineEDL["sourceWindow"];
     watermark?: TimelineEDL["watermark"];
     brollDir?: string;
+    autoBrollMode?: AutoBRollMode;
+    autoBrollCount?: number;
+    outputWidth?: number;
+    outputHeight?: number;
     bgmPath?: string;
     skipRetake?: boolean;
     skipImages?: boolean;
@@ -145,6 +150,7 @@ class JobManager extends EventEmitter {
     const [
       { resolveHybridIllustrations },
       { extractAndPolishVoice, resolveBgmFile },
+      { generateAutoBRollClips },
       { indexBRollFolder },
       { buildSfxEventsFromTimeline, directTimeline },
       { analyzeFraming, detectAndTrackCameraShots },
@@ -155,6 +161,7 @@ class JobManager extends EventEmitter {
     ] = await Promise.all([
       import("../pipeline/assets.js"),
       import("../pipeline/audio.js"),
+      import("../pipeline/autoBroll.js"),
       import("../pipeline/broll.js"),
       import("../pipeline/director.js"),
       import("../pipeline/framing.js"),
@@ -229,7 +236,7 @@ class JobManager extends EventEmitter {
       `${clipLabel}Rough-cut selesai: ${roughCut.keptSegments.length} segmen (${roughCut.durationSec.toFixed(1)}s, dipangkas ${roughCut.removedSec.toFixed(1)}s).`
     );
 
-    const [framing, brollClips] = await Promise.all([
+    const [framing, userBrollClips] = await Promise.all([
       analyzeFraming({
         videoPath: roughCut.roughCutVideoPath,
         workDir,
@@ -239,6 +246,30 @@ class JobManager extends EventEmitter {
         ? indexBRollFolder({ brollDir: opts.brollDir, workDir })
         : Promise.resolve([]),
     ]);
+
+    let autoBrollClips: Awaited<ReturnType<typeof generateAutoBRollClips>> = [];
+    if (opts.autoBrollMode && opts.autoBrollMode !== "off") {
+      this.update(
+        job,
+        {
+          stage: `${clipLabel}3.5/6 AI Auto B-Roll Agent (${opts.autoBrollMode})`,
+          progress: pct(0.52),
+        },
+        `${clipLabel}Menjalankan AI Auto B-Roll Agent (${opts.autoBrollMode})...`
+      );
+      autoBrollClips = await generateAutoBRollClips({
+        mode: opts.autoBrollMode,
+        maxClips: opts.autoBrollCount ?? 3,
+        transcript: roughCut.remappedTranscript,
+        durationSec: roughCut.durationSec,
+        brand,
+        workDir,
+        outputWidth: opts.outputWidth ?? 1080,
+        outputHeight: opts.outputHeight ?? 1920,
+        onLog: (m) => this.update(job, {}, `${clipLabel}${m}`),
+      });
+    }
+    const brollClips = [...userBrollClips, ...autoBrollClips];
 
     // Stage 4: AI Director + Hybrid Assets + Per-Shot Camera Tracking
     this.update(
@@ -261,6 +292,8 @@ class JobManager extends EventEmitter {
       variationSeed: opts.variationSeed,
       variantSlot: opts.variantSlot,
       clipTitle: opts.clipTitle,
+      outputWidth: opts.outputWidth ?? 1080,
+      outputHeight: opts.outputHeight ?? 1920,
     });
 
     timeline = await resolveHybridIllustrations({
@@ -336,13 +369,14 @@ class JobManager extends EventEmitter {
     }
 
     const expFmt = (opts.exportOptions?.format ?? "mp4").toUpperCase();
+    const outDimLabel = `${opts.outputWidth ?? 1080}×${opts.outputHeight ?? 1920}`;
     this.update(
       job,
       {
-        stage: `${clipLabel}6/6 Render 1080×1920 (${expFmt}) & Mastering -14 LUFS`,
+        stage: `${clipLabel}6/6 Render ${outDimLabel} (${expFmt}) & Mastering -14 LUFS`,
         progress: pct(0.8),
       },
-      `${clipLabel}Merender video 1080×1920 30fps -> ${expFmt} (codec: ${opts.exportOptions?.codec ?? "libx264"}, CRF: ${opts.exportOptions?.crf ?? 18})...`
+      `${clipLabel}Merender video ${outDimLabel} 30fps -> ${expFmt} (codec: ${opts.exportOptions?.codec ?? "libx264"}, CRF: ${opts.exportOptions?.crf ?? 18})...`
     );
     const renderedPath = await renderFinalReel({
       timeline,
@@ -374,6 +408,10 @@ class JobManager extends EventEmitter {
     youtubeUrls?: string[];
     youtubeMaxHeight?: number;
     brollDir?: string;
+    autoBrollMode?: AutoBRollMode;
+    autoBrollCount?: number;
+    outputWidth?: number;
+    outputHeight?: number;
     bgmPath?: string;
     clipStart?: string;
     clipEnd?: string;
@@ -425,7 +463,7 @@ class JobManager extends EventEmitter {
 
         generateBuiltInMicroSfx(false);
 
-        const projectRootDir = ensureDir(path.join(PROJECTS_DIR, opts.projectId));
+        const projectRootDir = ensureDir(path.join(getProjectsDir(), opts.projectId));
         const stagingWork = ensureDir(path.join(projectRootDir, "work"));
 
         const allRawPaths: string[] =
@@ -707,6 +745,10 @@ class JobManager extends EventEmitter {
                   masterVideoPath: masterSourcePath,
                 },
                 brollDir: opts.brollDir,
+                autoBrollMode: opts.autoBrollMode,
+                autoBrollCount: opts.autoBrollCount,
+                outputWidth: opts.outputWidth,
+                outputHeight: opts.outputHeight,
                 bgmPath: opts.bgmPath,
                 skipRetake: opts.skipRetake,
                 skipImages: opts.skipImages,
@@ -753,7 +795,7 @@ class JobManager extends EventEmitter {
         }
 
         // SINGLE-CLIP MODE
-        const projectDir = ensureDir(path.join(PROJECTS_DIR, opts.projectId));
+        const projectDir = ensureDir(path.join(getProjectsDir(), opts.projectId));
         const workDir = ensureDir(path.join(projectDir, "work"));
         let workingVideoPath = masterSourcePath;
         let singleClipTitle: string | undefined;
@@ -836,6 +878,10 @@ class JobManager extends EventEmitter {
           clipTitle: singleClipTitle,
           sourceWindow: singleSourceWindow,
           brollDir: opts.brollDir,
+          autoBrollMode: opts.autoBrollMode,
+          autoBrollCount: opts.autoBrollCount,
+          outputWidth: opts.outputWidth,
+          outputHeight: opts.outputHeight,
           bgmPath: opts.bgmPath,
           skipRetake: opts.skipRetake,
           skipImages: opts.skipImages,
@@ -1084,7 +1130,7 @@ class JobManager extends EventEmitter {
         ]);
 
         const brand = loadBrandKit(brandId);
-        const projectDir = ensureDir(path.join(PROJECTS_DIR, projectId));
+        const projectDir = ensureDir(path.join(getProjectsDir(), projectId));
         const workDir = ensureDir(path.join(projectDir, "work"));
         const qaDir = ensureDir(path.join(projectDir, "qa"));
         const timelinePath = path.join(projectDir, "timeline.json");

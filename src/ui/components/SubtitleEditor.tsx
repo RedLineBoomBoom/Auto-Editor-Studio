@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { GripVertical, Play, Plus, Save, Trash2 } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { TimelineEDL } from "../types";
 
 type CaptionChunk = TimelineEDL["captions"][number];
@@ -17,20 +18,20 @@ const STYLE_BADGE: Record<
 > = {
   normal: {
     label: "Sans",
-    bg: "rgba(255,255,255,0.06)",
-    color: "#c9cdd6",
-    border: "rgba(255,255,255,0.14)",
+    bg: "var(--neutral-badge-bg)",
+    color: "var(--text)",
+    border: "var(--border-strong)",
   },
   serif: {
     label: "Italic",
-    bg: "rgba(167, 139, 250, 0.14)",
-    color: "#d4c4ff",
-    border: "rgba(167, 139, 250, 0.35)",
+    bg: "rgba(139, 92, 246, 0.14)",
+    color: "#8b5cf6",
+    border: "rgba(139, 92, 246, 0.38)",
   },
   accent: {
     label: "Accent",
-    bg: "rgba(217, 107, 56, 0.2)",
-    color: "#ffb895",
+    bg: "var(--accent-soft)",
+    color: "var(--accent-ink)",
     border: "rgba(217, 107, 56, 0.45)",
   },
 };
@@ -88,6 +89,7 @@ export const SubtitleEditor: React.FC<{
   onSeek,
   onSave,
 }) => {
+  const { bi, t } = useI18n();
   const [dragItem, setDragItem] = useState<DragPayload | null>(null);
   const [dropWordTarget, setDropWordTarget] = useState<{
     chunkIdx: number;
@@ -287,10 +289,10 @@ export const SubtitleEditor: React.FC<{
         }}
       >
         <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-          <strong>Drag &amp; drop</strong> kata (antar baris / dalam baris) atau
-          baris subtitle untuk mengatur posisi • Tarik langsung teks di{" "}
-          <strong>Live Preview</strong> untuk geser posisi vertikal • Klik{" "}
-          <code>Sans / Italic / Accent</code> untuk gaya kata.
+          {bi(
+            "Drag & drop kata (antar baris / dalam baris) atau baris subtitle untuk mengatur posisi • Tarik langsung teks di Live Preview untuk geser posisi vertikal • Klik Sans / Italic / Accent untuk gaya kata.",
+            "Drag & drop words (within or across rows) or subtitle rows to reposition • Drag subtitle text directly on Live Preview to adjust vertical position • Click Sans / Italic / Accent to cycle word styles."
+          )}
         </div>
         <button
           className="btn btn-primary btn-sm"
@@ -299,10 +301,10 @@ export const SubtitleEditor: React.FC<{
         >
           <Save size={14} />
           {saving
-            ? "Menyimpan..."
+            ? bi("Menyimpan...", "Saving...")
             : dirty
-              ? "Simpan Perubahan Subtitle"
-              : "Tersimpan"}
+              ? bi("Simpan Perubahan Subtitle", "Save Subtitle Changes")
+              : t("saved")}
         </button>
       </div>
 
@@ -345,7 +347,7 @@ export const SubtitleEditor: React.FC<{
                   ? "rgba(217, 107, 56, 0.18)"
                   : isActive
                     ? "rgba(217, 107, 56, 0.1)"
-                    : "#12141a",
+                    : "var(--panel)",
                 border: `1px solid ${
                   isRowDropHot
                     ? "#e67e45"
@@ -399,8 +401,8 @@ export const SubtitleEditor: React.FC<{
                       padding: "3px 8px",
                       borderRadius: 6,
                       border: "1px solid var(--border-strong)",
-                      background: isActive ? "var(--accent)" : "#1b1e26",
-                      color: isActive ? "#fff" : "#d5d8e0",
+                      background: isActive ? "var(--accent)" : "var(--chip-bg)",
+                      color: isActive ? "#fff" : "var(--text)",
                       fontFamily: "var(--font-mono)",
                       fontSize: 11,
                       cursor: "pointer",
@@ -491,7 +493,7 @@ export const SubtitleEditor: React.FC<{
                         borderRadius: 8,
                         background: isWordDropHot
                           ? "rgba(217, 107, 56, 0.22)"
-                          : "#0d0f13",
+                          : "var(--input-bg)",
                         border: `1px solid ${
                           isWordDropHot ? "#e67e45" : "var(--border-strong)"
                         }`,

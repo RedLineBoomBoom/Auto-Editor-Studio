@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.2.0)"
+        description: "Release tag (e.g. v0.3.0)"
         required: false
-        default: "v0.2.0"
+        default: "v0.3.0"
 
 permissions:
   contents: write
@@ -34,20 +34,21 @@ jobs:
           cat << 'EOF' > release_notes.md
           ## Auto Editor Studio ${TAG_NAME}
 
-          **100% AI-Agent-Automated Native Windows Desktop Video Editor** for editorial talking-head Reels, Shorts, and TikTok videos.
+          **100% AI-Agent-Automated Native Windows Desktop Video Editor** for editorial short-form & multi-ratio (`9:16`, `4:5`, `1:1`, `16:9`) content.
 
           ### What's New in ${TAG_NAME}
-          - **Drag & Drop Subtitle Editing:** Drag word pills within or across subtitle lines (with automatic timing redistribution), reorder subtitle rows via grip handles, and drag the **Live Subtitle** vertical position directly on the 9:16 preview (`captionOffsetY`, synced 1:1 with Timeline Editor & Final MP4).
-          - **Resizable Video Preview in Timeline Editor:** Drag the horizontal splitter bar below the 9:16 monitor to enlarge/shrink preview height (`320px–880px`, saved across sessions; double-click to reset).
-          - **Collapsible Multi-Video Project Folders:** Multi-clip projects now collapse into compact folder dropdowns (`N Video`) in the sidebar.
-          - **Stable Newest-First Project Sorting:** Projects stay ordered by creation time with clips locked `01 → 0N` — editing or re-rendering no longer reshuffles the list.
-          - **Fullscreen 9:16 Playback Fix:** Fixed vertical video fullscreen scaling (`object-fit: contain`) so top graphics and bottom subtitles are never cropped on 16:9 monitors.
-          - **Navigation & Scrubbing Fixes:** Fixed project switching lock bug in **Projects & Results** and **Timeline Editor**, plus accurate horizontal-scroll playhead scrubbing.
+          - **Dynamic Multi-Lane Anti-Overlap Timelines (All Timelines & Tracks):** Greedy visual interval packing across **Graphics**, **Subtitles**, **Scenes**, and **SFX** in both **Timeline Editor** and **Inline Video Timeline**. Tracks stay compact at 1 row when non-overlapping and auto-expand downward to 2, 3, or more rows whenever clips collide — with manual **`+` / `−`** lane buttons and vertical clip dragging between sub-lanes.
+          - **Zero Empty Space + Automatic Multi-Speaker Split-Screen (2–3 Speakers):** Eliminated empty black/canvas gaps during monologues across all 14 Brand Kits, and upgraded chunked Gemini Vision face tracking to automatically render stacked 2- or 3-panel vertical split-screens dead-centered on every foreground speaker in 16:9 podcasts/interviews.
+          - **AI Auto B-Roll Agent + Gemini Vision Relevance QA (Optional):** Contextual 30fps Ken Burns B-roll sourced from **Wikipedia Editorial PageImages**, **Wikimedia Commons**, and **Openverse CC** (zero API key required), plus optional Pexels/Pixabay HD video and Gemini Image/Video generation — gated by a strict **Gemini Vision Judge (`≥ 7/10`)** to block off-topic visuals.
+          - **3-Step Guided Create Wizard & Multi-Aspect-Ratio Output (`9:16`, `4:5`, `1:1`, `16:9`):** Clean step-by-step creation flow (`Footage & Ratio` → `Brand Kit & AI` → `Export & Render`) with Next/Back controls, sticky live preview, and full multi-ratio rendering.
+          - **3 New Original Brand Kits & Visual Architectures (14 Brand Kits / 10 Styles):** Added **Emerald Lime 2.5D** (`lime-kinetic`), **White SaaS Dashboard** (`saas-studio`), and **Apple Dark Keynote** (`apple-keynote`).
+          - **Dark / Light Mode Light-Switch, Bilingual UI (`ID` / `EN`) & Custom Output Folder:** Tactile sliding Dark/Light toggle, Globe auto-translating language switcher, and native Windows output folder picker (`PROJECTS_DIR`).
+          - **Render & Quota Hardening:** Workspace `.remotion-tmp` directory + automatic Remotion stitch retry guard, 5-minute Gemini 429 cooldown cache, and fixed overlay opacity on all new styles.
 
           ### Quick Install (Windows 10 / 11 x64)
           1. Download **`Auto-Editor-Studio-Setup.exe`** below.
           2. Run the setup wizard — it automatically checks/installs **Node.js LTS** and **FFmpeg**, downloads the clean app files, builds the Studio UI, creates Desktop & Start Menu shortcuts, and launches **Auto Editor Studio**.
-          3. Open **Aset & Pengaturan** in the app and enter your own **Gemini API Key** and **Groq API Key** (or click **Tes Demo Offline** to test immediately without API keys).
+          3. Open **Aset & Pengaturan (Assets & Settings)** in the app and enter your own **Gemini API Key** and **Groq API Key** (or click **Tes Demo Offline** to test immediately without API keys).
           EOF
           sed -i "s/\${TAG_NAME}/${TAG_NAME}/g" release_notes.md
 

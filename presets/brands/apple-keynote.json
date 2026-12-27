@@ -1,0 +1,44 @@
+{
+  "id": "apple-keynote",
+  "name": "Apple Dark Keynote",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Minimalist iOS / Apple Keynote dark-mode slides with soft navy radial top glow, 2-color white & electric system-blue discipline, hairline slate cards, and calm opacity captions.",
+  "register": "premium",
+  "intensity": "minimal",
+  "layoutArchitecture": "apple-keynote",
+  "surfaceStyle": "hairline-dark",
+  "colors": {
+    "canvasBg": "#03060B",
+    "canvasPattern": "rgba(10, 132, 255, 0.08)",
+    "surface": "#12151C",
+    "surfaceBorder": "rgba(255, 255, 255, 0.11)",
+    "textPrimary": "#FFFFFF",
+    "textMuted": "#8E96A4",
+    "accent": "#0A84FF",
+    "accentSoft": "rgba(10, 132, 255, 0.16)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#0A84FF",
+    "captionStroke": "rgba(0, 0, 0, 0.65)"
+  },
+  "typography": {
+    "displayFont": "Inter",
+    "serifFont": "Instrument Serif",
+    "captionScale": 0.95,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 20,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.54
+  },
+  "audio": {
+    "bgmMood": "calm",
+    "bgmDuckDb": -22,
+    "sfxGainDb": -12,
+    "silenceThresholdMs": 420,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

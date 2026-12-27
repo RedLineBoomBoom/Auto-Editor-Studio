@@ -26,12 +26,21 @@ export const CaptionChunkSchema = z.object({
   words: z.array(CaptionWordSchema).min(1),
 });
 
+export const SpeakerFocusSchema = z.object({
+  focusX: z.number().min(0.05).max(0.95),
+  focusY: z.number().min(0.05).max(0.85),
+});
+
+export type SpeakerFocus = z.infer<typeof SpeakerFocusSchema>;
+
 export const CameraShotSchema = z.object({
   id: z.string(),
   startSec: z.number().nonnegative(),
   endSec: z.number().positive(),
   focusX: z.number().min(0.05).max(0.95),
   focusY: z.number().min(0.05).max(0.85),
+  /** When >= 2 speakers share a 16:9 shot, VideoStage auto-splits into N clean stacked panels! */
+  speakers: z.array(SpeakerFocusSchema).optional(),
 });
 
 export type CameraShot = z.infer<typeof CameraShotSchema>;
@@ -206,6 +215,24 @@ export const QaIssueSchema = z.object({
   fixApplied: z.string().optional(),
 });
 
+export const OutputAspectRatioSchema = z.enum([
+  "9:16",
+  "4:5",
+  "1:1",
+  "16:9",
+]);
+export type OutputAspectRatio = z.infer<typeof OutputAspectRatioSchema>;
+
+export const ASPECT_RATIO_DIMENSIONS: Record<
+  OutputAspectRatio,
+  { width: number; height: number }
+> = {
+  "9:16": { width: 1080, height: 1920 },
+  "4:5": { width: 1080, height: 1350 },
+  "1:1": { width: 1080, height: 1080 },
+  "16:9": { width: 1920, height: 1080 },
+};
+
 export const StyleModeSchema = z.enum(["static", "generative"]);
 export type StyleMode = z.infer<typeof StyleModeSchema>;
 
@@ -225,6 +252,9 @@ export const EditingStyleSchema = z.enum([
   "sketch-board",
   "dome-infographic",
   "data-cards",
+  "lime-kinetic",
+  "saas-studio",
+  "apple-keynote",
   "auto-mix",
 ]);
 export type EditingStyle = z.infer<typeof EditingStyleSchema>;

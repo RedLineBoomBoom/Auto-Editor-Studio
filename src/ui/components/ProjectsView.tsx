@@ -26,6 +26,7 @@ import {
   type ProjectSummary,
   type TimelineEDL,
 } from "../types";
+import { useI18n } from "../i18n";
 import { ExportSettingsPanel } from "./ExportSettingsPanel";
 import { InlineVideoTimeline } from "./InlineVideoTimeline";
 import { SubtitleEditor } from "./SubtitleEditor";
@@ -62,6 +63,7 @@ export const ProjectsView: React.FC<{
   onOpenInEditor,
   onRefresh,
 }) => {
+  const { bi, t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(
     initialSelectedId ?? projects[0]?.id ?? null
   );
@@ -649,25 +651,30 @@ export const ProjectsView: React.FC<{
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Proyek &amp; Hasil Video</h1>
+          <h1 className="page-title">{bi("Proyek & Hasil Video", "Projects & Rendered Videos")}</h1>
           <p className="page-subtitle">
-            Putar hasil render MP4, edit subtitle manual dengan{" "}
-            <strong>Live Preview real-time</strong>, ganti tema Brand Kit, lalu
-            render ulang.
+            {bi(
+              "Putar hasil render MP4, edit subtitle manual dengan Live Preview real-time, ganti tema Brand Kit, lalu render ulang.",
+              "Play rendered MP4s, edit subtitles manually with real-time Live Preview, switch Brand Kit themes, and re-render."
+            )}
           </p>
         </div>
         <button className="btn" onClick={() => void onRefresh()}>
           <RefreshCw size={15} />
-          Refresh
+          {t("refresh")}
         </button>
       </div>
 
       {projects.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: 48 }}>
-          <div style={{ fontWeight: 700, fontSize: 16 }}>Belum ada proyek</div>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>
+            {bi("Belum ada proyek", "No projects yet")}
+          </div>
           <div style={{ color: "var(--muted)", fontSize: 13.5, marginTop: 6 }}>
-            Masuk ke menu <strong>Edit Video Baru</strong> untuk memproses video
-            pertama atau jalankan <strong>Tes Demo Offline</strong>.
+            {bi(
+              "Masuk ke menu Edit Video Baru untuk memproses video pertama atau jalankan Tes Demo Offline.",
+              "Open New Video Edit to process your first video or run the Offline Demo."
+            )}
           </div>
         </div>
       ) : (
@@ -769,11 +776,11 @@ export const ProjectsView: React.FC<{
                         }}
                       >
                         {isOpen ? (
-                          <ChevronDown size={14} color="#ffb895" style={{ flexShrink: 0 }} />
+                          <ChevronDown size={14} color="var(--accent-ink)" style={{ flexShrink: 0 }} />
                         ) : (
                           <ChevronRight size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
                         )}
-                        <FolderOpen size={13} color="#ffb895" style={{ flexShrink: 0 }} />
+                        <FolderOpen size={13} color="var(--accent-ink)" style={{ flexShrink: 0 }} />
                         <span
                           style={{
                             fontWeight: 800,
@@ -788,7 +795,7 @@ export const ProjectsView: React.FC<{
                         </span>
                       </div>
                       <span className="badge ok" style={{ flexShrink: 0 }}>
-                        {group.items.length} Video
+                        {group.items.length} {bi("Video", "Videos")}
                       </span>
                     </div>
                     <div
@@ -798,8 +805,8 @@ export const ProjectsView: React.FC<{
                         paddingLeft: 20,
                       }}
                     >
-                      {readyCount}/{group.items.length} siap MP4 • klik untuk{" "}
-                      {isOpen ? "tutup" : "lihat daftar"}
+                      {readyCount}/{group.items.length} {bi("siap MP4 • klik untuk", "MP4 ready • click to")}{" "}
+                      {isOpen ? bi("tutup", "collapse") : bi("lihat daftar", "expand")}
                     </div>
                   </button>
 
@@ -812,7 +819,7 @@ export const ProjectsView: React.FC<{
                         display: "flex",
                         flexDirection: "column",
                         gap: 4,
-                        background: "rgba(0, 0, 0, 0.22)",
+                        background: "var(--track-bg)",
                       }}
                     >
                       {group.items.map((p, idx) => {
@@ -861,7 +868,7 @@ export const ProjectsView: React.FC<{
                                 }}
                                 title={p.displayTitle || p.id}
                               >
-                                <span style={{ color: "#ffb895", marginRight: 5 }}>
+                                <span style={{ color: "var(--accent-ink)", marginRight: 5 }}>
                                   {String(idx + 1).padStart(2, "0")}
                                 </span>
                                 {p.displayTitle || p.id}
@@ -933,6 +940,15 @@ export const ProjectsView: React.FC<{
                     className="phone-frame"
                     style={{
                       position: "relative",
+                      width:
+                        draftTimeline && draftTimeline.width > draftTimeline.height
+                          ? 420
+                          : draftTimeline && draftTimeline.width === draftTimeline.height
+                            ? 310
+                            : 280,
+                      aspectRatio: draftTimeline
+                        ? `${draftTimeline.width} / ${draftTimeline.height}`
+                        : "9 / 16",
                       backgroundColor:
                         isLiveSplit && activeBrand
                           ? activeBrand.colors.canvasBg
@@ -1097,6 +1113,7 @@ export const ProjectsView: React.FC<{
                                 : "transparent",
                             }}
                           >
+                            <span data-no-translate="true">
                             {activeCaption.words.map((w, idx) => {
                               const isSpoken = currentTimeSec >= w.startSec - 0.03;
                               const isSerif = w.style === "serif";
@@ -1154,6 +1171,7 @@ export const ProjectsView: React.FC<{
                                 </span>
                               );
                             })}
+                            </span>
                           </div>
                         )}
                       </>
@@ -1195,7 +1213,7 @@ export const ProjectsView: React.FC<{
                         <div
                           style={{
                             fontSize: 11.5,
-                            color: "#ffb895",
+                            color: "var(--accent-ink)",
                             marginTop: 2,
                           }}
                         >
@@ -1218,7 +1236,7 @@ export const ProjectsView: React.FC<{
                       className="btn btn-danger btn-sm"
                       onClick={() => void handleDelete(detail.id)}
                     >
-                      <Trash2 size={14} /> Hapus
+                      <Trash2 size={14} /> {t("delete")}
                     </button>
                   </div>
 
@@ -1251,14 +1269,17 @@ export const ProjectsView: React.FC<{
                       onClick={() => void handleRerender()}
                     >
                       <RefreshCw size={15} />
-                      Render Ulang ({exportOpts.format.toUpperCase()})
+                      {bi("Render Ulang", "Re-render")} ({exportOpts.format.toUpperCase()})
                     </button>
 
                     {onOpenInEditor && (
                       <button
                         className="btn"
                         onClick={() => onOpenInEditor(detail.id)}
-                        title="Buka di Timeline Editor multi-track real-time"
+                        title={bi(
+                          "Buka di Timeline Editor multi-track real-time",
+                          "Open in real-time multi-track Timeline Editor"
+                        )}
                       >
                         <Sliders size={15} />
                         Timeline Editor
@@ -1270,7 +1291,7 @@ export const ProjectsView: React.FC<{
                       onClick={() => void handleOpenFolder()}
                     >
                       <FolderOpen size={15} />
-                      Buka Folder Output
+                      {t("openFolder")}
                     </button>
 
                     <button
@@ -1289,7 +1310,7 @@ export const ProjectsView: React.FC<{
                         <div
                           style={{
                             fontSize: 12,
-                            color: "#ffb895",
+                            color: "var(--accent-ink)",
                             marginBottom: 5,
                           }}
                         >
@@ -1311,7 +1332,7 @@ export const ProjectsView: React.FC<{
                         padding: "8px 12px",
                         borderRadius: 8,
                         background: "var(--success-soft)",
-                        color: "#6ce3b1",
+                        color: "var(--success-ink)",
                         fontSize: 12.5,
                         display: "flex",
                         alignItems: "center",
@@ -1329,7 +1350,7 @@ export const ProjectsView: React.FC<{
                         padding: "8px 12px",
                         borderRadius: 8,
                         background: "var(--danger-soft)",
-                        color: "#ff9f9f",
+                        color: "var(--danger-ink)",
                         fontSize: 12.5,
                       }}
                     >
