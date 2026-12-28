@@ -1,5 +1,16 @@
-import React, { useState } from "react";
-import { GripVertical, Play, Plus, Save, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowDownToLine,
+  Clock,
+  GripVertical,
+  Play,
+  Plus,
+  Redo2,
+  Save,
+  Scissors,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import { useI18n } from "../i18n";
 import type { TimelineEDL } from "../types";
 
@@ -75,17 +86,31 @@ type DragPayload =
 export const SubtitleEditor: React.FC<{
   captions: CaptionChunk[];
   currentTimeSec: number;
+  durationSec?: number;
+  isPlaying?: boolean;
+  isActive?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
   dirty: boolean;
   saving: boolean;
-  onChange: (next: CaptionChunk[]) => void;
+  onChange: (next: CaptionChunk[], immediateSnapshot?: boolean) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onSeek: (sec: number) => void;
   onSave: () => void;
 }> = ({
   captions,
   currentTimeSec,
+  durationSec,
+  isPlaying = false,
+  isActive = true,
+  canUndo = false,
+  canRedo = false,
   dirty,
   saving,
   onChange,
+  onUndo,
+  onRedo,
   onSeek,
   onSave,
 }) => {
@@ -96,6 +121,140 @@ export const SubtitleEditor: React.FC<{
     wordIdx: number;
   } | null>(null);
   const [dropRowTarget, setDropRowTarget] = useState<number | null>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [cumulativeShiftSec, setCumulativeShiftSec] = useState(0);
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const targetScrollTopRef = useRef<number | null>(null);
+  const manualScrollPauseUntilRef = useRef<number>(0);
+
+  const activeChunk = captions.find(
+    (c) => currentTimeSec >= c.startSec && currentTimeSec <= c.endSec
+  );
+  const activeChunkId = activeChunk?.id ?? null;
+
+  // Update the gentle teleprompter target scroll whenever the active subtitle changes
+  useEffect(() => {
+    if (!autoScroll || !activeChunkId) {
+      targetScrollTopRef.current = null;
+      return;
+    }
+    const listEl = listRef.current;
+    const rowEl = rowRefs.current.get(activeChunkId);
+    if (!listEl || !rowEl) return;
+
+    const listRect = listEl.getBoundingClientRect();
+    const rowRect = rowEl.getBoundingClientRect();
+    const rowTopInList = listEl.scrollTop + (rowRect.top - listRect.top);
+    const maxScroll = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+    const desired = Math.max(
+      0,
+      Math.min(maxScroll, rowTopInList - Math.round(listEl.clientHeight * 0.28))
+    );
+    // Only glide when the target moved meaningfully (> 18px) so reading stays rock-steady
+    if (Math.abs(desired - listEl.scrollTop) > 18) {
+      targetScrollTopRef.current = desired;
+    }
+  }, [activeChunkId, autoScroll]);
+
+  // Whisper-smooth 60fps exponentially damped teleprompter glide (zero sudden page jumps / zero motion sickness!)
+  useEffect(() => {
+    if (!autoScroll) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const listEl = listRef.current;
+      const target = targetScrollTopRef.current;
+      if (
+        listEl &&
+        target !== null &&
+        now > manualScrollPauseUntilRef.current
+      ) {
+        const diff = target - listEl.scrollTop;
+        if (Math.abs(diff) <= 0.75) {
+          listEl.scrollTop = target;
+          targetScrollTopRef.current = null;
+        } else {
+          // Gentle low-pass damping (~3.2 rad/s) capped at calm reading speed so eyes never lose their place
+          const step = diff * (1 - Math.exp(-3.2 * dt));
+          const maxStep = 260 * dt;
+          const clampedStep = Math.max(-maxStep, Math.min(maxStep, step));
+          listEl.scrollTop += clampedStep;
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [autoScroll]);
+
+  // Global Ctrl+Z / Ctrl+Y Undo & Redo + Ctrl+B Split inside Editor Subtitle (Live)
+  useEffect(() => {
+    if (!isActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      const target = e.target as HTMLElement | null;
+      const inTextInput =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+      // Allow native text undo ONLY if user is currently editing a focused input AND has no deleted-row undo pending
+      if (key === "z" && !e.shiftKey) {
+        if (onUndo && canUndo && !inTextInput) {
+          e.preventDefault();
+          onUndo();
+        }
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        if (onRedo && canRedo && !inTextInput) {
+          e.preventDefault();
+          onRedo();
+        }
+      } else if (key === "b" && !inTextInput) {
+        const idx = captions.findIndex(
+          (c) =>
+            currentTimeSec > c.startSec + 0.08 &&
+            currentTimeSec < c.endSec - 0.08
+        );
+        if (idx >= 0) {
+          e.preventDefault();
+          splitChunk(idx);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isActive, canUndo, canRedo, onUndo, onRedo, captions, currentTimeSec]);
+
+  const shiftAllSubtitles = (deltaSec: number) => {
+    if (captions.length === 0) return;
+    const maxDur =
+      durationSec ??
+      Math.max(10, captions[captions.length - 1]?.endSec + 5);
+    const clamp = (v: number) =>
+      Number(Math.max(0, Math.min(maxDur, v)).toFixed(3));
+    const next = captions.map((c) => {
+      const newStart = clamp(c.startSec + deltaSec);
+      const newEnd = Math.max(newStart + 0.1, clamp(c.endSec + deltaSec));
+      return {
+        ...c,
+        startSec: newStart,
+        endSec: newEnd,
+        words: c.words.map((w) => {
+          const ws = clamp(w.startSec + deltaSec);
+          const we = Math.max(ws + 0.04, clamp(w.endSec + deltaSec));
+          return { ...w, startSec: ws, endSec: we };
+        }),
+      };
+    });
+    setCumulativeShiftSec((v) => Number((v + deltaSec).toFixed(2)));
+    onChange(next, true);
+  };
 
   const clearDrag = () => {
     setDragItem(null);
@@ -114,7 +273,7 @@ export const SubtitleEditor: React.FC<{
             ),
           }
     );
-    onChange(next);
+    onChange(next, false);
   };
 
   const cycleWordStyle = (chunkIdx: number, wordIdx: number) => {
@@ -130,7 +289,7 @@ export const SubtitleEditor: React.FC<{
             ),
           }
     );
-    onChange(next);
+    onChange(next, true);
   };
 
   const addWordToChunk = (chunkIdx: number) => {
@@ -152,14 +311,14 @@ export const SubtitleEditor: React.FC<{
     const next = captions.map((c, ci) =>
       ci !== chunkIdx ? c : { ...c, words: nextWords }
     );
-    onChange(next);
+    onChange(next, true);
   };
 
   const removeWord = (chunkIdx: number, wordIdx: number) => {
     const target = captions[chunkIdx];
     if (!target) return;
     if (target.words.length <= 1) {
-      onChange(captions.filter((_, ci) => ci !== chunkIdx));
+      onChange(captions.filter((_, ci) => ci !== chunkIdx), true);
       return;
     }
     const remaining = redistributeWordTimes(
@@ -170,11 +329,52 @@ export const SubtitleEditor: React.FC<{
     const next = captions.map((c, ci) =>
       ci !== chunkIdx ? c : { ...c, words: remaining }
     );
-    onChange(next);
+    onChange(next, true);
   };
 
   const removeChunk = (chunkIdx: number) => {
-    onChange(captions.filter((_, ci) => ci !== chunkIdx));
+    onChange(captions.filter((_, ci) => ci !== chunkIdx), true);
+  };
+
+  const splitChunk = (chunkIdx: number) => {
+    const cap = captions[chunkIdx];
+    if (!cap) return;
+    // Split at currentTimeSec if playhead is inside this row, otherwise cleanly in half
+    const inChunk =
+      currentTimeSec > cap.startSec + 0.08 && currentTimeSec < cap.endSec - 0.08;
+    const splitT = Number(
+      (inChunk ? currentTimeSec : (cap.startSec + cap.endSec) / 2).toFixed(3)
+    );
+    let leftWords = inChunk
+      ? cap.words.filter((w) => (w.startSec + w.endSec) / 2 < splitT)
+      : [];
+    let rightWords = inChunk
+      ? cap.words.filter((w) => (w.startSec + w.endSec) / 2 >= splitT)
+      : [];
+    if (leftWords.length === 0 || rightWords.length === 0) {
+      if (cap.words.length >= 2) {
+        const mid = Math.max(1, Math.floor(cap.words.length / 2));
+        leftWords = cap.words.slice(0, mid);
+        rightWords = cap.words.slice(mid);
+      } else {
+        leftWords = cap.words.map((w) => ({ ...w }));
+        rightWords = cap.words.map((w) => ({ ...w }));
+      }
+    }
+    const first: CaptionChunk = {
+      ...cap,
+      endSec: splitT,
+      words: redistributeWordTimes(leftWords, cap.startSec, splitT),
+    };
+    const second: CaptionChunk = {
+      ...cap,
+      id: `cap-sp-${Date.now().toString(36).slice(-4)}`,
+      startSec: splitT,
+      words: redistributeWordTimes(rightWords, splitT, cap.endSec),
+    };
+    const next = [...captions];
+    next.splice(chunkIdx, 1, first, second);
+    onChange(next, true);
   };
 
   const handleDropWord = (targetChunkIdx: number, targetWordIdx: number) => {
@@ -228,7 +428,7 @@ export const SubtitleEditor: React.FC<{
     }
 
     const cleaned = cloned.filter((c) => c.words.length > 0);
-    onChange(cleaned);
+    onChange(cleaned, true);
     onSeek(dstChunk.startSec + 0.05);
     clearDrag();
   };
@@ -271,7 +471,7 @@ export const SubtitleEditor: React.FC<{
       words: redistributeWordTimes(wordGroups[i], slot.startSec, slot.endSec),
     }));
 
-    onChange(next);
+    onChange(next, true);
     onSeek(next[targetChunkIdx].startSec + 0.05);
     clearDrag();
   };
@@ -283,32 +483,128 @@ export const SubtitleEditor: React.FC<{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 12,
-          marginBottom: 12,
+          gap: 10,
+          marginBottom: 10,
           flexWrap: "wrap",
         }}
       >
-        <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+        <div style={{ fontSize: 12, color: "var(--muted)" }}>
           {bi(
-            "Drag & drop kata (antar baris / dalam baris) atau baris subtitle untuk mengatur posisi • Tarik langsung teks di Live Preview untuk geser posisi vertikal • Klik Sans / Italic / Accent untuk gaya kata.",
-            "Drag & drop words (within or across rows) or subtitle rows to reposition • Drag subtitle text directly on Live Preview to adjust vertical position • Click Sans / Italic / Accent to cycle word styles."
+            "Drag & drop kata/baris • Ctrl+Z untuk Undo hapus • Geser Sync jika subtitle terlalu cepat/lambat.",
+            "Drag & drop words/rows • Ctrl+Z to Undo deletes • Nudge Sync if subtitles feel early or late."
           )}
         </div>
-        <button
-          className="btn btn-primary btn-sm"
-          disabled={!dirty || saving}
-          onClick={onSave}
-        >
-          <Save size={14} />
-          {saving
-            ? bi("Menyimpan...", "Saving...")
-            : dirty
-              ? bi("Simpan Perubahan Subtitle", "Save Subtitle Changes")
-              : t("saved")}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          {/* Global Subtitle Timing Sync Nudge */}
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 3,
+              padding: "2px 6px",
+              borderRadius: 8,
+              background: "var(--panel)",
+              border: "1px solid var(--border)",
+              fontSize: 11,
+            }}
+            title={bi(
+              "Geser waktu SEMUA subtitle agar 100% pas dengan suara pembicara (+ = mundurkan subtitle yang terlalu cepat, - = majukan)",
+              "Shift ALL subtitle timestamps to lock with speech (+ delays early subtitles, - advances late subtitles)"
+            )}
+          >
+            <Clock size={11} color="var(--muted)" />
+            <span style={{ color: "var(--muted)", fontWeight: 700, marginRight: 2 }}>
+              Sync{cumulativeShiftSec !== 0 ? ` (${cumulativeShiftSec > 0 ? "+" : ""}${cumulativeShiftSec}s)` : ""}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ padding: "2px 6px", fontSize: 10.5 }}
+              onClick={() => shiftAllSubtitles(-0.2)}
+            >
+              -0.2s
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ padding: "2px 6px", fontSize: 10.5 }}
+              onClick={() => shiftAllSubtitles(-0.1)}
+            >
+              -0.1s
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ padding: "2px 6px", fontSize: 10.5 }}
+              onClick={() => shiftAllSubtitles(0.1)}
+            >
+              +0.1s
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ padding: "2px 6px", fontSize: 10.5 }}
+              onClick={() => shiftAllSubtitles(0.2)}
+            >
+              +0.2s
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${autoScroll ? "btn-accent-soft" : ""}`}
+            style={{ padding: "4px 8px", fontSize: 11 }}
+            onClick={() => setAutoScroll((v) => !v)}
+            title={bi(
+              "Otomatis scroll daftar subtitle mengikuti video saat diputar",
+              "Auto-scroll subtitle list to follow video playback"
+            )}
+          >
+            <ArrowDownToLine size={12} />
+            Auto-Scroll
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!canUndo}
+            onClick={onUndo}
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!canRedo}
+            onClick={onRedo}
+            title="Redo (Ctrl+Y)"
+          >
+            <Redo2 size={13} />
+          </button>
+
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={!dirty || saving}
+            onClick={onSave}
+          >
+            <Save size={14} />
+            {saving
+              ? bi("Menyimpan...", "Saving...")
+              : dirty
+                ? bi("Simpan Perubahan Subtitle", "Save Subtitle Changes")
+                : t("saved")}
+          </button>
+        </div>
       </div>
 
       <div
+        ref={listRef}
+        onWheel={() => {
+          // Respect manual mouse-wheel scrolling without fighting the user
+          manualScrollPauseUntilRef.current = performance.now() + 2400;
+          targetScrollTopRef.current = null;
+        }}
         style={{
           display: "flex",
           flexDirection: "column",
@@ -316,6 +612,7 @@ export const SubtitleEditor: React.FC<{
           maxHeight: 440,
           overflowY: "auto",
           paddingRight: 4,
+          position: "relative",
         }}
       >
         {captions.map((chunk, ci) => {
@@ -328,6 +625,10 @@ export const SubtitleEditor: React.FC<{
           return (
             <div
               key={chunk.id}
+              ref={(el) => {
+                if (el) rowRefs.current.set(chunk.id, el);
+                else rowRefs.current.delete(chunk.id);
+              }}
               onDragOver={(e) => {
                 if (!dragItem) return;
                 e.preventDefault();
@@ -415,6 +716,18 @@ export const SubtitleEditor: React.FC<{
                 </div>
 
                 <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ padding: "3px 7px", fontSize: 11 }}
+                    onClick={() => splitChunk(ci)}
+                    title={bi(
+                      "Potong / Split baris subtitle ini menjadi 2 baris",
+                      "Split this subtitle row into 2 rows"
+                    )}
+                  >
+                    <Scissors size={11} /> Split
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm"

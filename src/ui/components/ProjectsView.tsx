@@ -89,6 +89,9 @@ export const ProjectsView: React.FC<{
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [subDirty, setSubDirty] = useState(false);
+  const [subUndoStack, setSubUndoStack] = useState<TimelineEDL["captions"][]>([]);
+  const [subRedoStack, setSubRedoStack] = useState<TimelineEDL["captions"][]>([]);
+  const lastCaptionTextPushRef = useRef<number>(0);
   const [savingSub, setSavingSub] = useState(false);
   const [trimming, setTrimming] = useState(false);
   const [draggingCaptionY, setDraggingCaptionY] = useState(false);
@@ -172,13 +175,32 @@ export const ProjectsView: React.FC<{
     }
   }, [selectedId, projects]);
 
+  // Reload latest saved timeline when returning from Timeline Editor (if no unsaved local subtitle edits)
+  const subDirtyRef = useRef(subDirty);
+  subDirtyRef.current = subDirty;
   useEffect(() => {
-    if (
-      activeJob &&
-      activeJob.projectId === selectedId &&
-      activeJob.status === "completed"
-    ) {
-      setStatusMsg("Render selesai — video final sudah diperbarui.");
+    if (isActive && selectedId && !subDirtyRef.current) {
+      void loadDetail(selectedId);
+    }
+  }, [isActive, selectedId]);
+
+  useEffect(() => {
+    if (!activeJob || activeJob.projectId !== selectedId) return;
+    if (activeJob.status === "running") {
+      setErrorMsg(null);
+      setStatusMsg(`${activeJob.stage} (${activeJob.progress}%)`);
+    } else if (activeJob.status === "completed") {
+      setErrorMsg(null);
+      setStatusMsg(
+        activeJob.stage || "Render selesai — video final sudah diperbarui."
+      );
+      if (selectedId) {
+        void loadDetail(selectedId);
+        void onRefresh();
+      }
+    } else if (activeJob.status === "failed") {
+      setStatusMsg(null);
+      setErrorMsg(activeJob.error || "Proses render/penyesuaian durasi gagal.");
     }
   }, [activeJob, selectedId]);
 
@@ -223,16 +245,18 @@ export const ProjectsView: React.FC<{
   );
   const isRangeExtended =
     canStreamMaster &&
-    (previewRange.start < -0.05 ||
-      previewRange.end > clipDur + 0.05 ||
-      currentTimeSec < -0.05 ||
-      currentTimeSec > clipDur + 0.05);
+    (previewRange.start < -0.05 || previewRange.end > clipDur + 0.05);
+  // Only stream the uncut master video when the playhead is ACTUALLY outside [0..clipDur]!
+  // Inside [0..clipDur], always play roughcut/final so subtitles stay 100% lip-synced!
+  const isPlayheadInMasterWing =
+    canStreamMaster &&
+    (currentTimeSec < -0.05 || currentTimeSec > clipDur + 0.05);
   const isRangeTrimmed =
     clipDur > 0 &&
     !isRangeExtended &&
     (previewRange.start > 0.05 || previewRange.end < clipDur - 0.05);
 
-  const liveVideoSrc = isRangeExtended
+  const liveVideoSrc = isPlayheadInMasterWing
     ? detail?.masterSource?.masterVideoUrl ?? null
     : playerMode === "live" && detail?.roughCutUrl
       ? detail.roughCutUrl
@@ -245,8 +269,8 @@ export const ProjectsView: React.FC<{
     const tick = () => {
       const v = videoRef.current;
       if (v && !v.paused && !v.ended) {
-        const relT = isRangeExtended ? v.currentTime - masterOffset : v.currentTime;
-        setCurrentTimeSec((prev) => (Math.abs(relT - prev) > 0.025 ? relT : prev));
+        const relT = isPlayheadInMasterWing ? v.currentTime - masterOffset : v.currentTime;
+        setCurrentTimeSec((prev) => (Math.abs(relT - prev) > 0.012 ? relT : prev));
 
         const hasActiveRange =
           clipDur > 0 &&
@@ -268,7 +292,7 @@ export const ProjectsView: React.FC<{
   }, [
     isActive,
     isVideoPlaying,
-    isRangeExtended,
+    isPlayheadInMasterWing,
     masterOffset,
     clipDur,
     previewRange.start,
@@ -277,11 +301,7 @@ export const ProjectsView: React.FC<{
 
   const handleSeek = (relSec: number) => {
     const needsMaster =
-      canStreamMaster &&
-      (relSec < -0.05 ||
-        relSec > clipDur + 0.05 ||
-        previewRange.start < -0.05 ||
-        previewRange.end > clipDur + 0.05);
+      canStreamMaster && (relSec < -0.05 || relSec > clipDur + 0.05);
     const targetSrc = needsMaster
       ? detail?.masterSource?.masterVideoUrl ?? null
       : detail?.roughCutUrl ?? detail?.finalUrl ?? null;
@@ -309,8 +329,18 @@ export const ProjectsView: React.FC<{
     }
   };
 
-  const handleCaptionsChange = (nextCaptions: TimelineEDL["captions"]) => {
+  const handleCaptionsChange = (
+    nextCaptions: TimelineEDL["captions"],
+    immediateSnapshot = true
+  ) => {
     if (!draftTimeline) return;
+    const now = Date.now();
+    if (immediateSnapshot || now - lastCaptionTextPushRef.current > 650) {
+      const snap = structuredClone(draftTimeline.captions);
+      setSubUndoStack((u) => [...u.slice(-49), snap]);
+      setSubRedoStack([]);
+      lastCaptionTextPushRef.current = now;
+    }
     const updated: TimelineEDL = { ...draftTimeline, captions: nextCaptions };
     setDraftTimeline(updated);
     setEdlText(JSON.stringify(updated, null, 2));
@@ -318,6 +348,28 @@ export const ProjectsView: React.FC<{
     if (playerMode !== "live" && detail?.roughCutUrl) {
       setPlayerMode("live");
     }
+  };
+
+  const handleUndoCaptions = () => {
+    if (!draftTimeline || subUndoStack.length === 0) return;
+    const prevCaps = subUndoStack[subUndoStack.length - 1];
+    setSubUndoStack((u) => u.slice(0, -1));
+    setSubRedoStack((r) => [...r, structuredClone(draftTimeline.captions)]);
+    const updated: TimelineEDL = { ...draftTimeline, captions: prevCaps };
+    setDraftTimeline(updated);
+    setEdlText(JSON.stringify(updated, null, 2));
+    setSubDirty(true);
+  };
+
+  const handleRedoCaptions = () => {
+    if (!draftTimeline || subRedoStack.length === 0) return;
+    const nextCaps = subRedoStack[subRedoStack.length - 1];
+    setSubRedoStack((r) => r.slice(0, -1));
+    setSubUndoStack((u) => [...u, structuredClone(draftTimeline.captions)]);
+    const updated: TimelineEDL = { ...draftTimeline, captions: nextCaps };
+    setDraftTimeline(updated);
+    setEdlText(JSON.stringify(updated, null, 2));
+    setSubDirty(true);
   };
 
   const handleStartCaptionYDrag = (e: React.PointerEvent) => {
@@ -500,11 +552,11 @@ export const ProjectsView: React.FC<{
         (currentTimeSec < previewRange.start - 0.1 ||
           currentTimeSec >= previewRange.end - 0.15)
       ) {
-        const startT = isRangeExtended
-          ? Math.max(0, masterOffset + previewRange.start)
-          : Math.max(0, previewRange.start);
-        v.currentTime = startT;
-        setCurrentTimeSec(previewRange.start);
+        handleSeek(previewRange.start);
+        setTimeout(() => {
+          void videoRef.current?.play();
+        }, 60);
+        return;
       }
       void v.play();
     } else {
@@ -520,40 +572,59 @@ export const ProjectsView: React.FC<{
     setSubDirty(true);
   };
 
+  const releaseActiveVideoLock = () => {
+    const v = videoRef.current;
+    if (v) {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    }
+    setIsVideoPlaying(false);
+  };
+
   const handleApplyInlineTrim = async (
     startSec: number,
     endSec: number,
     renderAfter: boolean
   ) => {
     if (!selectedId) return;
+    releaseActiveVideoLock(); // Free Windows file handle on roughcut.mp4 / final.mp4 immediately!
     setTrimming(true);
     setErrorMsg(null);
     setStatusMsg(
       renderAfter
-        ? "Memotong durasi video & memulai render ulang..."
+        ? "Memotong durasi langsung dari video final (tanpa render ulang penuh)..."
         : "Memotong durasi video & menyinkronkan subtitle/grafis..."
     );
     try {
-      const res = await apiJson<{ timeline: TimelineEDL; job?: JobState | null }>(
-        `/api/projects/${encodeURIComponent(selectedId)}/trim-duration`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            startSec,
-            endSec,
-            renderAfter,
-            brandId: overrideBrandId,
-            exportOptions: exportOpts,
-          }),
-        }
-      );
+      const res = await apiJson<{
+        timeline: TimelineEDL;
+        job?: JobState | null;
+        fastTrimmed?: boolean;
+      }>(`/api/projects/${encodeURIComponent(selectedId)}/trim-duration`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startSec,
+          endSec,
+          renderAfter,
+          brandId: overrideBrandId,
+          exportOptions: exportOpts,
+        }),
+      });
       setDraftTimeline(res.timeline);
       setEdlText(JSON.stringify(res.timeline, null, 2));
       setSubDirty(false);
+      setSubUndoStack([]);
+      setSubRedoStack([]);
       setCurrentTimeSec(0);
       if (res.job) {
         onStartJob(res.job);
+      } else if (res.fastTrimmed) {
+        setPlayerMode("final");
+        setStatusMsg(
+          `Durasi dipotong langsung dari video final (${res.timeline.durationSec.toFixed(1)}s) tanpa merender ulang keseluruhan video!`
+        );
       } else {
         setPlayerMode("live");
         setStatusMsg(
@@ -575,9 +646,10 @@ export const ProjectsView: React.FC<{
     renderAfter: boolean
   ) => {
     if (!selectedId) return;
+    releaseActiveVideoLock(); // Free Windows file handle on roughcut.mp4 / final.mp4 immediately!
     setTrimming(true);
     setErrorMsg(null);
-    setStatusMsg("Mengambil rentang baru dari footage asli...");
+    setStatusMsg("Memproses tambahan durasi (Mode Delta-Only — video lama dipertahankan)...");
     try {
       const res = await apiJson<{ job: JobState }>(
         `/api/projects/${encodeURIComponent(selectedId)}/adjust-source-window`,
@@ -967,19 +1039,25 @@ export const ProjectsView: React.FC<{
                           onPlay={() => setIsVideoPlaying(true)}
                           onPause={() => {
                             setIsVideoPlaying(false);
-                            if (videoRef.current) {
+                            if (
+                              videoRef.current &&
+                              pendingSeekVideoTimeRef.current === null
+                            ) {
                               const rawT = videoRef.current.currentTime;
                               setCurrentTimeSec(
-                                isRangeExtended ? rawT - masterOffset : rawT
+                                isPlayheadInMasterWing ? rawT - masterOffset : rawT
                               );
                             }
                           }}
                           onEnded={() => setIsVideoPlaying(false)}
                           onSeeked={() => {
-                            if (videoRef.current) {
+                            if (
+                              videoRef.current &&
+                              pendingSeekVideoTimeRef.current === null
+                            ) {
                               const rawT = videoRef.current.currentTime;
                               setCurrentTimeSec(
-                                isRangeExtended ? rawT - masterOffset : rawT
+                                isPlayheadInMasterWing ? rawT - masterOffset : rawT
                               );
                             }
                           }}
@@ -999,7 +1077,7 @@ export const ProjectsView: React.FC<{
                               pendingSeekVideoTimeRef.current = null;
                               return;
                             }
-                            if (isRangeExtended) {
+                            if (isPlayheadInMasterWing) {
                               const target = Math.max(
                                 0,
                                 Math.min(
@@ -1275,10 +1353,16 @@ export const ProjectsView: React.FC<{
                     {onOpenInEditor && (
                       <button
                         className="btn"
-                        onClick={() => onOpenInEditor(detail.id)}
+                        onClick={async () => {
+                          // Auto-save any unsaved live subtitle changes before jumping into Timeline Editor
+                          if (subDirty) {
+                            await handleSaveSubtitles();
+                          }
+                          onOpenInEditor(detail.id);
+                        }}
                         title={bi(
-                          "Buka di Timeline Editor multi-track real-time",
-                          "Open in real-time multi-track Timeline Editor"
+                          "Buka di Timeline Editor multi-track real-time (otomatis menyimpan perubahan subtitle)",
+                          "Open in real-time multi-track Timeline Editor (auto-saves pending subtitle edits)"
                         )}
                       >
                         <Sliders size={15} />
@@ -1491,9 +1575,16 @@ export const ProjectsView: React.FC<{
                   <SubtitleEditor
                     captions={draftTimeline.captions}
                     currentTimeSec={currentTimeSec}
+                    durationSec={draftTimeline.durationSec}
+                    isPlaying={isVideoPlaying}
+                    isActive={isActive && editorTab === "subtitles"}
+                    canUndo={subUndoStack.length > 0}
+                    canRedo={subRedoStack.length > 0}
                     dirty={subDirty}
                     saving={savingSub}
                     onChange={handleCaptionsChange}
+                    onUndo={handleUndoCaptions}
+                    onRedo={handleRedoCaptions}
                     onSeek={handleSeek}
                     onSave={() => void handleSaveSubtitles()}
                   />

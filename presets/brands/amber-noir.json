@@ -1,0 +1,44 @@
+{
+  "id": "amber-noir",
+  "name": "Amber Noir Light-Leak",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya editorial noir gelap dengan sapuan refraksi light-leak oranye amber vertikal, garis grid arsitektur 1px, tipografi bertumpuk kontras di belakang pembicara, dan kilatan white exposure flash.",
+  "register": "premium",
+  "intensity": "balanced",
+  "layoutArchitecture": "amber-noir",
+  "surfaceStyle": "blueprint-grid",
+  "colors": {
+    "canvasBg": "#070709",
+    "canvasPattern": "rgba(255, 255, 255, 0.08)",
+    "surface": "#121216",
+    "surfaceBorder": "rgba(255, 255, 255, 0.16)",
+    "textPrimary": "#FFFFFF",
+    "textMuted": "rgba(255, 255, 255, 0.45)",
+    "accent": "#E88B2E",
+    "accentSoft": "rgba(232, 139, 46, 0.24)",
+    "accentText": "#FFFFFF",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#F59E0B",
+    "captionStroke": "rgba(5, 5, 7, 0.94)"
+  },
+  "typography": {
+    "displayFont": "Inter",
+    "serifFont": "Newsreader",
+    "captionScale": 1.0,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 12,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.44
+  },
+  "audio": {
+    "bgmMood": "minimal",
+    "bgmDuckDb": -22,
+    "sfxGainDb": -11,
+    "silenceThresholdMs": 380,
+    "silenceDb": -36
+  },
+  "glossary": []
+}

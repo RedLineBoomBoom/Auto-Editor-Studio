@@ -19,6 +19,7 @@ import {
 import { resolveBrandFonts } from "./theme/fonts.js";
 import { CURVES, SAFE_ZONE, getRegisterMotion } from "./theme/motion.js";
 import {
+  isDepthEditorialStyle,
   resolveSceneEffectiveStyle,
   resolveVariationProfile,
 } from "./theme/variation.js";
@@ -76,11 +77,15 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
     brand,
     activeSceneIndex
   );
+  const isDepthStyle = isDepthEditorialStyle(effectiveStyle);
   // Whenever NO motion graphic is active on screen (gaps between graphics or plain monologue),
   // automatically zoom smoothly back into FULL-FRAME MONOLOGUE instead of showing empty top space!
+  // For Depth Editorial styles (Amber Noir, Quiet-Luxury, Kinetic Lime, Royal Cobalt), always stay
+  // full-frame so kinetic graphics & typography layer directly BEHIND the speaker!
   const graphicPresence = computeGraphicPresence(timeline.graphics, nowSec);
-  const splitMorph =
-    effectiveStyle === "dark-spotlight"
+  const splitMorph = isDepthStyle
+    ? 0
+    : effectiveStyle === "dark-spotlight"
       ? graphicPresence
       : rawSplitMorph * graphicPresence;
 
@@ -91,6 +96,14 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
     timeline.variantSlot
   );
 
+  // In Live Preview without a separate audioMasterUrl, play audio directly from the persistent
+  // primary talking-head <OffthreadVideo> so audio & video share ONE hardware decoder (zero drift!).
+  const usePrimaryVideoAudio = Boolean(
+    playAudioInPreview &&
+      !timeline.source.audioMasterUrl &&
+      timeline.source.talkingHeadUrl
+  );
+
   return (
     <AbsoluteFill
       style={{
@@ -98,13 +111,10 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
           effectiveStyle === "dark-spotlight" ? "#050608" : brand.colors.canvasBg,
       }}
     >
-      {/* Audio track for Studio Preview */}
-      {playAudioInPreview &&
-        (timeline.source.audioMasterUrl || timeline.source.talkingHeadUrl) && (
-          <Audio
-            src={timeline.source.audioMasterUrl ?? timeline.source.talkingHeadUrl}
-          />
-        )}
+      {/* Separate Audio track only when an explicit mastered audio track is provided */}
+      {playAudioInPreview && !usePrimaryVideoAudio && timeline.source.audioMasterUrl && (
+        <Audio src={timeline.source.audioMasterUrl} />
+      )}
 
       {/* Continuously Morphed Scene Video Stage (isolated stacking context so video NEVER covers captions/graphics!) */}
       <AbsoluteFill style={{ zIndex: 1, isolation: "isolate" }}>
@@ -114,8 +124,10 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
           activeSceneIndex={activeSceneIndex}
           splitMorph={splitMorph}
           displayFamily={displayFamily}
+          serifFamily={serifFamily}
           effectiveStyle={effectiveStyle}
           variation={variation}
+          usePrimaryVideoAudio={usePrimaryVideoAudio}
         />
       </AbsoluteFill>
 
@@ -123,8 +135,8 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
       <AbsoluteFill
         style={{ opacity: outroFade, pointerEvents: "none", zIndex: 20 }}
       >
-        {/* Alive Curated Motion Graphics Layer — scales proportionally on 4:5, 1:1, & 16:9! */}
-        {isVertical916 ? (
+        {/* Alive Curated Motion Graphics Layer — skipped on Depth Editorial styles where BehindSubjectDepthLayer owns graphics! */}
+        {!isDepthStyle && (isVertical916 ? (
           <MotionGraphicsLayer
             graphics={timeline.graphics}
             activeScene={activeScene}
@@ -176,11 +188,12 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
               />
             </div>
           );
-        })()}
+        })())}
 
         {/* Bold Safe-Zone Mixed Typography Captions */}
         <MixedTypographyCaptions
           captions={timeline.captions}
+          captionOffsetX={timeline.captionOffsetX ?? 0}
           captionOffsetY={timeline.captionOffsetY ?? 0}
           splitMorph={splitMorph}
           sourceAspect={timeline.source.sourceAspect}
@@ -240,8 +253,16 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
           const sizePx = wm?.sizePx ?? 110;
           const shiftBelowSeries = pos === "top-left" && Boolean(brand.seriesBadge);
 
-          const posStyle: React.CSSProperties =
-            pos === "top-right"
+          const hasFreePos =
+            typeof wm?.xPct === "number" && typeof wm?.yPct === "number";
+
+          const posStyle: React.CSSProperties = hasFreePos
+            ? {
+                left: `${wm!.xPct}%`,
+                top: `${wm!.yPct}%`,
+                transform: "translate(-50%, -50%)",
+              }
+            : pos === "top-right"
               ? { top: 86, right: SAFE_ZONE.right }
               : pos === "bottom-left"
                 ? { bottom: SAFE_ZONE.bottom - 140, left: SAFE_ZONE.left }

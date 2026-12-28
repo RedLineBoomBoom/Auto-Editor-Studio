@@ -6,10 +6,44 @@ import * as InstrumentSerif from "@remotion/google-fonts/InstrumentSerif";
 import * as PlayfairDisplay from "@remotion/google-fonts/PlayfairDisplay";
 import * as Newsreader from "@remotion/google-fonts/Newsreader";
 import * as Lora from "@remotion/google-fonts/Lora";
+import * as Oswald from "@remotion/google-fonts/Oswald";
+import * as DancingScript from "@remotion/google-fonts/DancingScript";
 import type { BrandKit } from "../../schema/brand.js";
 
 const loadedDisplay = new Map<string, string>();
 const loadedSerif = new Map<string, string>();
+let loadedCondensed: string | null = null;
+let loadedScript: string | null = null;
+
+export function resolveExtendedDepthFonts(): {
+  condensedFamily: string;
+  scriptFamily: string;
+} {
+  if (!loadedCondensed) {
+    try {
+      loadedCondensed = Oswald.loadFont("normal", {
+        weights: ["600", "700"],
+        subsets: ["latin"],
+      }).fontFamily;
+    } catch {
+      loadedCondensed = "Impact, 'Arial Narrow', sans-serif";
+    }
+  }
+  if (!loadedScript) {
+    try {
+      loadedScript = DancingScript.loadFont("normal", {
+        weights: ["600", "700"],
+        subsets: ["latin"],
+      }).fontFamily;
+    } catch {
+      loadedScript = "'Brush Script MT', Georgia, cursive";
+    }
+  }
+  return {
+    condensedFamily: loadedCondensed,
+    scriptFamily: loadedScript,
+  };
+}
 
 export function resolveBrandFonts(brand: BrandKit): {
   displayFamily: string;
@@ -34,13 +68,13 @@ export function resolveBrandFonts(brand: BrandKit): {
           break;
         case "Inter":
           family = Inter.loadFont("normal", {
-            weights: ["500", "700", "800"],
+            weights: ["500", "700", "800", "900"],
             subsets: ["latin"],
           }).fontFamily;
           break;
         case "DM Sans":
           family = DMSans.loadFont("normal", {
-            weights: ["500", "700"],
+            weights: ["500", "700", "800"],
             subsets: ["latin"],
           }).fontFamily;
           break;
@@ -63,12 +97,21 @@ export function resolveBrandFonts(brand: BrandKit): {
           }).fontFamily;
           break;
         case "Playfair Display":
+          // Load BOTH upright (for Didone Quiet-Luxury / Royal Cobalt) and italic weights
+          PlayfairDisplay.loadFont("normal", {
+            weights: ["600", "700"],
+            subsets: ["latin"],
+          });
           family = PlayfairDisplay.loadFont("italic", {
             weights: ["600", "700"],
             subsets: ["latin"],
           }).fontFamily;
           break;
         case "Newsreader":
+          Newsreader.loadFont("normal", {
+            weights: ["500", "600"],
+            subsets: ["latin"],
+          });
           family = Newsreader.loadFont("italic", {
             weights: ["500", "600"],
             subsets: ["latin"],

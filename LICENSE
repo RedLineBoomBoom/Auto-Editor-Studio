@@ -1,21 +1,35 @@
-MIT License
+PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED
 
-Copyright (c) 2026 RedLineBoomBoom
+Copyright (c) 2026 RedLineBoomBoom (Auto Editor Studio).
+All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. OWNERSHIP
+This software, including its source code, compiled binaries, AI Director prompts,
+templates, brand kits, user interface, audio/visual assets, and documentation
+(collectively, the "Software"), is the exclusive proprietary intellectual property
+of RedLineBoomBoom.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. RESTRICTED LICENSE GRANT
+Subject to possessing a valid, authorized License Key issued by RedLineBoomBoom,
+you are granted a limited, non-exclusive, non-transferable, revocable license to
+install and execute the compiled Software strictly on the authorized device(s)
+covered by your license tier.
 
+3. STRICT PROHIBITIONS
+Without explicit prior written permission from RedLineBoomBoom, you may NOT:
+  (a) Copy, reproduce, publish, redistribute, sublicense, rent, lease, or resell
+      the Software or any portion of it;
+  (b) Reverse engineer, decompile, disassemble, decrypt, or attempt to extract
+      source code, prompts, templates, or cryptographic keys from the Software;
+  (c) Bypass, disable, tamper with, or circumvent the Software's licensing,
+      Hardware ID (HWID) binding, or copy-protection mechanisms;
+  (d) Remove or alter any copyright, trademark, or proprietary notices.
+
+4. TERMINATION
+Any violation of this License automatically terminates your right to use the
+Software without refund and may subject you to civil and criminal liability.
+
+5. DISCLAIMER OF WARRANTY
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES,
+OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.

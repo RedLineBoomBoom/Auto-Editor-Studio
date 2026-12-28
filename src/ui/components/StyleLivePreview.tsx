@@ -22,6 +22,10 @@ const STYLE_LABELS: Record<string, string> = {
   "lime-kinetic": "Emerald Lime 2.5D",
   "saas-studio": "White SaaS Dashboard",
   "apple-keynote": "Apple Dark Keynote",
+  "amber-noir": "Amber Noir Light-Leak (Text Behind)",
+  "quiet-luxury": "Quiet-Luxury Plum (Text Behind)",
+  "kinetic-lime": "Kinetic Lime Collage (Text Behind)",
+  "royal-cobalt": "Royal Cobalt Cream (Text Behind)",
 };
 
 function getBackdropStyle(brand: BrandKit): React.CSSProperties {
@@ -1130,6 +1134,315 @@ export const StyleLivePreview: React.FC<StyleLivePreviewProps> = ({
                   </div>
                 ))}
               </div>
+            </>
+          )}
+
+          {effectiveStyle === "amber-noir" && (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "radial-gradient(circle at 26% 36%, rgba(232,139,46,0.42) 0%, #09090c 66%)",
+                }}
+              />
+              {/* Blueprint 1px lines + vertical amber light-leak strip */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  backgroundImage:
+                    "linear-gradient(to right, rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.1) 1px, transparent 1px)",
+                  backgroundSize: "54px 72px",
+                  opacity: 0.45,
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  bottom: 0,
+                  right: 18,
+                  width: 56,
+                  background:
+                    "linear-gradient(180deg, rgba(232,139,46,0.52) 0%, rgba(232,139,46,0.14) 65%, transparent 100%)",
+                }}
+              />
+              {/* Stacked kinetic text BEHIND speaker */}
+              <div
+                style={{
+                  position: "absolute",
+                  top: 52,
+                  right: 12,
+                  textAlign: "right",
+                  lineHeight: 0.88,
+                  zIndex: 1,
+                }}
+              >
+                <div style={{ fontFamily: serifFontCss, fontStyle: "italic", fontSize: 10, color: "#fff" }}>
+                  where
+                </div>
+                <div style={{ fontFamily: displayFontCss, fontWeight: 900, fontSize: 19, color: "#fff" }}>
+                  DOES
+                </div>
+                <div style={{ fontFamily: displayFontCss, fontWeight: 900, fontSize: 19, color: "rgba(255,255,255,0.38)" }}>
+                  YOUR AD
+                </div>
+                <div style={{ fontFamily: displayFontCss, fontWeight: 900, fontSize: 19, color: "rgba(255,255,255,0.38)" }}>
+                  MONEY
+                </div>
+              </div>
+              {/* Foreground person silhouette overlapping text */}
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: 0,
+                  left: 16,
+                  width: 96,
+                  height: 175,
+                  borderRadius: "48px 48px 0 0",
+                  background: "linear-gradient(180deg, #2d231d 0%, #111217 70%)",
+                  borderTop: "1px solid rgba(232,139,46,0.35)",
+                  zIndex: 2,
+                }}
+              />
+            </>
+          )}
+
+          {(effectiveStyle === "quiet-luxury" || effectiveStyle === "royal-cobalt") && (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  backgroundColor:
+                    effectiveStyle === "royal-cobalt" ? "#E6DFD3" : "#E2E3DF",
+                }}
+              />
+              {isHookView ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
+                    padding: 14,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 9,
+                      color:
+                        effectiveStyle === "royal-cobalt"
+                          ? "rgba(20,50,138,0.75)"
+                          : "rgba(54,25,40,0.75)",
+                    }}
+                  >
+                    {effectiveStyle === "royal-cobalt" ? "Will clients" : "Do clients"}
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: serifFontCss,
+                      fontWeight: 700,
+                      fontSize: 22,
+                      lineHeight: 0.96,
+                      color: effectiveStyle === "royal-cobalt" ? "#14328A" : "#361928",
+                    }}
+                  >
+                    {effectiveStyle === "royal-cobalt" ? "crave" : "sense"}
+                    <span style={{ color: "#D4A843", fontSize: 13 }}> ✦</span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Hand-drawn oval + Didone serif BEHIND speaker */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: 42,
+                      left: 14,
+                      right: 14,
+                      height: 78,
+                      borderRadius: "50%",
+                      border: `1.2px solid ${effectiveStyle === "royal-cobalt" ? "rgba(20,50,138,0.3)" : "rgba(54,25,40,0.28)"}`,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      zIndex: 1,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 8.5,
+                        fontStyle: effectiveStyle === "royal-cobalt" ? "italic" : "normal",
+                        marginBottom: -4,
+                        color: effectiveStyle === "royal-cobalt" ? "#14328A" : "#361928",
+                        opacity: 0.8,
+                      }}
+                    >
+                      {effectiveStyle === "royal-cobalt" ? "always" : "pure"}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: serifFontCss,
+                        fontWeight: 700,
+                        fontSize: 20,
+                        color: effectiveStyle === "royal-cobalt" ? "#14328A" : "#361928",
+                      }}
+                    >
+                      {effectiveStyle === "royal-cobalt" ? "exquisite" : "luxury"}
+                      <span style={{ color: "#D4A843", fontSize: 11 }}>✦</span>
+                    </div>
+                  </div>
+                  {/* Foreground speaker overlapping lower edge */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 0,
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                      width: 108,
+                      height: 175,
+                      borderRadius: "54px 54px 0 0",
+                      background:
+                        effectiveStyle === "royal-cobalt"
+                          ? "linear-gradient(180deg, #d7bfa6 0%, #14328A 46%, #0c1f5e 100%)"
+                          : "linear-gradient(180deg, #b89584 0%, #3b1f2b 46%, #201018 100%)",
+                      zIndex: 2,
+                    }}
+                  />
+                </>
+              )}
+            </>
+          )}
+
+          {effectiveStyle === "kinetic-lime" && (
+            <>
+              {isHookView ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    backgroundColor: "#F5F5F2",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 84,
+                      height: 84,
+                      borderRadius: 999,
+                      background:
+                        "radial-gradient(circle at 35% 30%, #60A5FA 0%, #1D4ED8 55%, #0F172A 100%)",
+                      boxShadow: "0 12px 24px rgba(15,23,42,0.22)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      fontFamily: displayFontCss,
+                      fontWeight: 900,
+                      fontSize: 24,
+                      color: "#111827",
+                      marginTop: -12,
+                      letterSpacing: "-0.03em",
+                    }}
+                  >
+                    WORLD
+                  </div>
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: -8,
+                      bottom: 46,
+                      width: 44,
+                      height: 22,
+                      borderRadius: 999,
+                      backgroundColor: "#84CC16",
+                      transform: "rotate(-28deg)",
+                    }}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: "linear-gradient(180deg, #1b1714 0%, #0e0d0c 100%)",
+                    }}
+                  />
+                  {/* Floating neon-lime blob + giant condensed text BEHIND speaker */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      right: -12,
+                      top: 86,
+                      width: 68,
+                      height: 68,
+                      borderRadius: "46% 54% 58% 42%",
+                      backgroundColor: "#A3E635",
+                      zIndex: 1,
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 6,
+                      right: 6,
+                      top: 112,
+                      textAlign: "center",
+                      fontFamily: displayFontCss,
+                      fontWeight: 900,
+                      fontSize: 34,
+                      letterSpacing: "-0.04em",
+                      color: "#B4F030",
+                      zIndex: 1,
+                    }}
+                  >
+                    WOMAN
+                  </div>
+                  {/* Foreground speaker overlapping giant lime text */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 0,
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                      width: 82,
+                      height: 205,
+                      borderRadius: "42px 42px 0 0",
+                      background: "linear-gradient(180deg, #9a6c52 0%, #151518 45%)",
+                      zIndex: 2,
+                    }}
+                  />
+                  {/* White cursive script IN FRONT of speaker */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 8,
+                      right: 8,
+                      top: 108,
+                      textAlign: "center",
+                      fontFamily: serifFontCss,
+                      fontStyle: "italic",
+                      fontWeight: 700,
+                      fontSize: 11,
+                      color: "#FFFFFF",
+                      textShadow: "0 2px 8px rgba(0,0,0,0.85)",
+                      zIndex: 3,
+                    }}
+                  >
+                    Honestly, being a
+                  </div>
+                </>
+              )}
             </>
           )}
 

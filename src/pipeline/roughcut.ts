@@ -158,13 +158,16 @@ function buildKeepSegments(
   const postPad = 0.095;
   const selected = keepIndices.map((idx) => chunks[idx]).filter(Boolean);
 
+  const snapTo30fps = (sec: number) =>
+    Number((Math.round(sec * 30) / 30).toFixed(4));
+
   const rawRanges: KeepSegment[] = selected.map((c, idx) => {
     const isLast = idx === selected.length - 1;
     // Give the final sentence natural breathing room (+0.38s) so the ending never feels abruptly chopped
     const tailPad = isLast ? 0.38 : postPad;
     return {
-      startSec: Math.max(0, Number((c.startSec - prePad).toFixed(3))),
-      endSec: Math.min(totalDurationSec, Number((c.endSec + tailPad).toFixed(3))),
+      startSec: Math.max(0, snapTo30fps(c.startSec - prePad)),
+      endSec: Math.min(totalDurationSec, snapTo30fps(c.endSec + tailPad)),
     };
   });
 
@@ -192,6 +195,10 @@ function remapWordsToSegments(
   const remapped: TranscriptWord[] = [];
   let cursorSec = 0;
 
+  // Groq Whisper word timestamps typically trigger ~80ms before audible vocal onset;
+  // applying a subtle onset calibration keeps live & rendered subtitles tight with lip movement!
+  const onsetCalibrationSec = provider.toLowerCase().includes("groq") ? 0.08 : 0.0;
+
   for (const seg of segments) {
     const segLen = seg.endSec - seg.startSec;
     for (const w of words) {
@@ -199,11 +206,17 @@ function remapWordsToSegments(
       if (mid >= seg.startSec && mid <= seg.endSec) {
         const newStart = Math.max(
           cursorSec,
-          cursorSec + (w.startSec - seg.startSec)
+          Math.min(
+            cursorSec + segLen - 0.06,
+            cursorSec + (w.startSec - seg.startSec) + onsetCalibrationSec
+          )
         );
         const newEnd = Math.min(
           cursorSec + segLen,
-          Math.max(newStart + 0.04, cursorSec + (w.endSec - seg.startSec))
+          Math.max(
+            newStart + 0.05,
+            cursorSec + (w.endSec - seg.startSec) + onsetCalibrationSec
+          )
         );
         remapped.push({
           text: w.text,
@@ -260,12 +273,14 @@ export async function performRoughCut(opts: {
   const filterLines: string[] = [];
   const concatInputs: string[] = [];
 
+  // Normalize source video to exact 30fps BEFORE trimming so every cut segment's
+  // video and audio duration match identically (zero cumulative concat A/V drift!)
   keptSegments.forEach((seg, idx) => {
     filterLines.push(
-      `[0:v]trim=start=${seg.startSec.toFixed(3)}:end=${seg.endSec.toFixed(3)},setpts=PTS-STARTPTS[v${idx}]`
+      `[0:v]fps=30,trim=start=${seg.startSec.toFixed(4)}:end=${seg.endSec.toFixed(4)},setpts=PTS-STARTPTS[v${idx}]`
     );
     filterLines.push(
-      `[1:a]atrim=start=${seg.startSec.toFixed(3)}:end=${seg.endSec.toFixed(3)},asetpts=PTS-STARTPTS[a${idx}]`
+      `[1:a]atrim=start=${seg.startSec.toFixed(4)}:end=${seg.endSec.toFixed(4)},asetpts=PTS-STARTPTS[a${idx}]`
     );
     concatInputs.push(`[v${idx}][a${idx}]`);
   });

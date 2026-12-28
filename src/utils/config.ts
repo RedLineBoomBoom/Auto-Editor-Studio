@@ -70,12 +70,67 @@ export function getAppConfig(): AppConfig {
   };
 }
 
+// Chronological newest-first order for built-in presets (so even after fresh git clones
+// where file timestamps match, newest-added templates always appear at the top).
+const BUILTIN_BRAND_ORDER_NEWEST_FIRST: readonly string[] = [
+  "royal-cobalt-cream",
+  "kinetic-lime",
+  "quiet-luxury-plum",
+  "amber-noir",
+  "apple-keynote",
+  "saas-studio",
+  "emerald-lime",
+  "data-ledger",
+  "dome-cobalt",
+  "sketch-board",
+  "paper-collage",
+  "noir-spotlight",
+  "atelier-emerald",
+  "kinetic-blueprint",
+  "swiss-modular",
+  "obsidian-studio",
+  "soft-sand",
+  "warm-paper",
+];
+
 export function listBrandIds(): string[] {
   if (!fs.existsSync(PRESETS_DIR)) return [];
-  return fs
+  const rankMap = new Map(
+    BUILTIN_BRAND_ORDER_NEWEST_FIRST.map((id, idx) => [id, idx])
+  );
+  const items = fs
     .readdirSync(PRESETS_DIR)
     .filter((f) => f.endsWith(".json"))
-    .map((f) => f.replace(/\.json$/i, ""));
+    .map((f) => {
+      const id = f.replace(/\.json$/i, "");
+      const fullPath = path.join(PRESETS_DIR, f);
+      let createdMs = 0;
+      try {
+        const st = fs.statSync(fullPath);
+        createdMs = st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
+      } catch {
+        createdMs = 0;
+      }
+      return {
+        id,
+        isCustom: !rankMap.has(id),
+        builtinRank: rankMap.get(id) ?? Number.MAX_SAFE_INTEGER,
+        createdMs,
+      };
+    });
+
+  items.sort((a, b) => {
+    // 1. User-created custom Brand Kits always appear first (newest creation time at top)
+    if (a.isCustom !== b.isCustom) return a.isCustom ? -1 : 1;
+    if (a.isCustom && b.isCustom) {
+      if (b.createdMs !== a.createdMs) return b.createdMs - a.createdMs;
+      return a.id.localeCompare(b.id);
+    }
+    // 2. Built-in Brand Kits ordered strictly newest-added -> oldest
+    return a.builtinRank - b.builtinRank;
+  });
+
+  return items.map((x) => x.id);
 }
 
 export function loadBrandKit(brandIdOrPath: string): BrandKit {

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { BrandsView } from "./components/BrandsView";
 import { CreateView } from "./components/CreateView";
+import { LicenseGate } from "./components/LicenseGate";
 import { ProjectsView } from "./components/ProjectsView";
 import { SettingsAssetsView } from "./components/SettingsAssetsView";
 import { useI18n } from "./i18n";
@@ -26,6 +27,7 @@ import {
   apiJson,
   type BrandKit,
   type JobState,
+  type LicenseStatus,
   type ProjectSummary,
   type SettingsState,
 } from "./types";
@@ -58,6 +60,7 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [activeJob, setActiveJob] = useState<JobState | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
 
   // Switch tab while lazy-mounting tabs on first visit (keeps visited tabs alive so form state never resets)
   const switchTab = useCallback((next: TabId) => {
@@ -88,7 +91,34 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void refreshAll();
+    void (async () => {
+      try {
+        const lic = await apiJson<LicenseStatus>("/api/license/status");
+        setLicenseStatus(lic);
+        if (lic.licensed) {
+          await refreshAll();
+          // Silently sync in the background when commercial licensing is enabled
+          if (lic.licensingEnabled && lic.license?.shortCode) {
+            void apiJson<{ synced: boolean; status: LicenseStatus }>(
+              "/api/license/sync",
+              { method: "POST" }
+            )
+              .then((res) => {
+                if (res.synced && res.status) {
+                  setLicenseStatus(res.status);
+                }
+              })
+              .catch(() => undefined);
+          }
+        }
+      } catch {
+        setLicenseStatus({
+          licensed: false,
+          hwid: "UNKNOWN",
+          reason: "Tidak dapat memverifikasi status lisensi dari server lokal.",
+        });
+      }
+    })();
   }, [refreshAll]);
 
   // Subscribe to SSE updates whenever a job is active
@@ -120,6 +150,7 @@ export const App: React.FC = () => {
 
   // Re-attach to any in-flight or latest job on initial load / browser refresh
   useEffect(() => {
+    if (!licenseStatus?.licensed) return;
     void (async () => {
       try {
         const res = await apiJson<{ jobs: JobState[] }>("/api/jobs");
@@ -133,7 +164,7 @@ export const App: React.FC = () => {
         // ignore startup race
       }
     })();
-  }, [watchJob]);
+  }, [watchJob, licenseStatus?.licensed]);
 
   const openProject = (projectId: string) => {
     setSelectedProjectId(projectId);
@@ -144,6 +175,36 @@ export const App: React.FC = () => {
     setSelectedProjectId(projectId);
     switchTab("editor");
   };
+
+  if (!licenseStatus) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--bg)",
+          color: "var(--muted)",
+          fontSize: 13,
+        }}
+      >
+        Memverifikasi lisensi Auto Editor Studio...
+      </div>
+    );
+  }
+
+  if (licenseStatus.licensingEnabled !== false && !licenseStatus.licensed) {
+    return (
+      <LicenseGate
+        status={licenseStatus}
+        onActivated={(next) => {
+          setLicenseStatus(next);
+          void refreshAll();
+        }}
+      />
+    );
+  }
 
   return (
     <div className={`desktop-root ${isDesktopApp ? "is-desktop" : ""}`}>
@@ -172,7 +233,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-title">Auto Editor</div>
-            <div className="brand-sub">AI Studio • v0.3.0</div>
+            <div className="brand-sub">AI Studio • v0.4.0</div>
           </div>
         </div>
 
@@ -309,6 +370,7 @@ export const App: React.FC = () => {
           <CreateView
             brands={brands}
             settings={settings}
+            licenseStatus={licenseStatus}
             activeJob={activeJob}
             isActive={tab === "create"}
             onStartJob={watchJob}
@@ -342,6 +404,7 @@ export const App: React.FC = () => {
               <TimelineEditorView
                 projects={projects}
                 brands={brands}
+                licenseStatus={licenseStatus}
                 initialProjectId={selectedProjectId}
                 activeJob={activeJob}
                 isActive={tab === "editor"}
@@ -364,8 +427,10 @@ export const App: React.FC = () => {
           <div style={{ display: tab === "settings" ? "block" : "none" }}>
             <SettingsAssetsView
               settings={settings}
+              licenseStatus={licenseStatus}
               isActive={tab === "settings"}
               onRefresh={refreshAll}
+              onLicenseChanged={setLicenseStatus}
             />
           </div>
         )}

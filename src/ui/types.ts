@@ -143,6 +143,39 @@ export interface AssetsInventory {
   }>;
 }
 
+export type LicenseTier = "TRIAL" | "PRO" | "STUDIO" | "AGENCY" | "LIFETIME";
+
+export interface LicenseEntitlements {
+  tier: LicenseTier;
+  allowedBrandIds: string[] | null;
+  allowGenerativeStyle: boolean;
+  allowAutoBRoll: boolean;
+  maxClipCount: number;
+  forceWatermarkText: string | null;
+}
+
+export interface LicenseStatus {
+  licensed: boolean;
+  licensingEnabled?: boolean;
+  hwid: string;
+  onlineServerConfigured?: boolean;
+  entitlements?: LicenseEntitlements;
+  reason?: string;
+  license?: {
+    id: string;
+    name: string;
+    tier: LicenseTier;
+    hwidBound: boolean;
+    hwid: string;
+    issuedAt: string;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+    keyPreview: string;
+    shortCode?: string;
+    activatedAt: string;
+  };
+}
+
 export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const data = await res.json().catch(() => ({}));

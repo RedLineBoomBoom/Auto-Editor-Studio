@@ -4,8 +4,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Film,
   Layers,
+  Magnet,
   Minus,
   Pause,
   Play,
@@ -28,10 +30,13 @@ import { useI18n } from "../../i18n";
 import {
   apiJson,
   type BrandKit,
+  type CaptionChunk,
   type GraphicOverlay,
   type JobState,
+  type LicenseStatus,
   type ProjectDetail,
   type ProjectSummary,
+  type SceneSegment,
   type SfxType,
   type TimelineEDL,
 } from "../../types";
@@ -233,6 +238,7 @@ type DragState =
 export const TimelineEditorView: React.FC<{
   projects: ProjectSummary[];
   brands: BrandKit[];
+  licenseStatus?: LicenseStatus | null;
   initialProjectId: string | null;
   activeJob: JobState | null;
   isActive: boolean;
@@ -241,6 +247,7 @@ export const TimelineEditorView: React.FC<{
 }> = ({
   projects,
   brands,
+  licenseStatus,
   initialProjectId,
   activeJob,
   isActive,
@@ -262,6 +269,9 @@ export const TimelineEditorView: React.FC<{
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [sfxPreviewEnabled, setSfxPreviewEnabled] = useState(true);
+  const [autoFollowPlayhead, setAutoFollowPlayhead] = useState(true);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapGuideSec, setSnapGuideSec] = useState<number | null>(null);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [pxPerSec, setPxPerSec] = useState(88);
   const [manualLanes, setManualLanes] = useState<Record<TrackKind, number>>({
@@ -291,6 +301,7 @@ export const TimelineEditorView: React.FC<{
   const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   const playerRef = useRef<PlayerRef | null>(null);
+  const lastPointerDraggedRef = useRef(false);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const minimapBarRef = useRef<HTMLDivElement | null>(null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
@@ -312,7 +323,7 @@ export const TimelineEditorView: React.FC<{
     }
   }, [projects, selectedProjectId]);
 
-  const loadProject = useCallback(async (id: string) => {
+  const loadProject = useCallback(async (id: string, preservePlayhead = false) => {
     try {
       const data = await apiJson<ProjectDetail>(
         `/api/projects/${encodeURIComponent(id)}`
@@ -323,9 +334,21 @@ export const TimelineEditorView: React.FC<{
       setRedoStack([]);
       setDirty(false);
       setSelection(null);
-      setCurrentTimeSec(0);
-      lastSavedFrameRef.current = 0;
-      lastPlaybackTimeRef.current = 0;
+      if (!preservePlayhead) {
+        setCurrentTimeSec(0);
+        lastSavedFrameRef.current = 0;
+        lastPlaybackTimeRef.current = 0;
+      } else if (data.timeline) {
+        const fps = data.timeline.fps || 30;
+        const maxDur = data.timeline.durationSec;
+        const clampedSec = Math.max(0, Math.min(maxDur, lastPlaybackTimeRef.current));
+        setCurrentTimeSec(clampedSec);
+        lastPlaybackTimeRef.current = clampedSec;
+        lastSavedFrameRef.current = Math.max(
+          0,
+          Math.min(Math.round(maxDur * fps) - 1, Math.round(clampedSec * fps))
+        );
+      }
       setStatusMsg(null);
       setErrorMsg(null);
     } catch (err) {
@@ -334,12 +357,22 @@ export const TimelineEditorView: React.FC<{
   }, []);
 
   useEffect(() => {
-    if (selectedProjectId) void loadProject(selectedProjectId);
+    if (selectedProjectId) void loadProject(selectedProjectId, false);
     else {
       setDetail(null);
       setTimeline(null);
     }
   }, [selectedProjectId, loadProject]);
+
+  // Always reload latest saved timeline.json from disk when returning to Timeline Editor
+  // (so subtitle / trim / extend edits saved in Projects & Results appear immediately!)
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    if (isActive && selectedProjectId && !dirtyRef.current) {
+      void loadProject(selectedProjectId, true);
+    }
+  }, [isActive, selectedProjectId, loadProject]);
 
   // Audition SFX cleanly (only 1 active audio, released when leaving tab)
   const playSfxAudition = useCallback(
@@ -469,8 +502,26 @@ export const TimelineEditorView: React.FC<{
       if (playerRef.current) {
         playerRef.current.seekTo(frame);
       }
+      // If playhead jumped outside visible viewport (e.g. Skip / Arrow step), center it smoothly
+      if (autoFollowPlayhead && dragRef.current?.mode !== "scrub") {
+        const el = timelineScrollRef.current;
+        if (el && el.clientWidth > 0) {
+          const playheadX = clamped * pxPerSec;
+          const viewStart = el.scrollLeft;
+          const viewEnd = viewStart + el.clientWidth;
+          if (playheadX < viewStart + 24 || playheadX > viewEnd - 24) {
+            const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+            const nextScroll = Math.max(
+              0,
+              Math.min(maxScroll, playheadX - el.clientWidth / 2)
+            );
+            el.scrollLeft = nextScroll;
+            setScrollLeftPx(el.scrollLeft);
+          }
+        }
+      }
     },
-    [timeline?.durationSec, timeline?.fps]
+    [timeline?.durationSec, timeline?.fps, autoFollowPlayhead, pxPerSec]
   );
 
   const togglePlay = useCallback(() => {
@@ -487,35 +538,209 @@ export const TimelineEditorView: React.FC<{
     }
   }, [timeline?.durationSec, timeline?.fps]);
 
-  const handleSplitSceneAtPlayhead = useCallback(() => {
+  const handleSplitAtPlayhead = useCallback(() => {
     if (!timeline) return;
     const t = round2(currentTimeSec);
-    const idx = timeline.scenes.findIndex(
-      (s) => t > s.startSec + 0.35 && t < s.endSec - 0.35
-    );
-    if (idx < 0) {
-      setStatusMsg("Geser playhead ke tengah scene (>0,35s dari tepi) untuk split.");
+    const makeId = (prefix: string) =>
+      `${prefix}-${Date.now().toString(36).slice(-4)}-${Math.random()
+        .toString(36)
+        .slice(2, 5)}`;
+
+    const clampWords = (
+      words: CaptionChunk["words"],
+      segStart: number,
+      segEnd: number
+    ): CaptionChunk["words"] => {
+      if (words.length === 0) return [];
+      const span = Math.max(0.05, segEnd - segStart);
+      const step = span / words.length;
+      return words.map((w, i) => {
+        const origInRange =
+          w.startSec >= segStart - 0.05 &&
+          w.endSec <= segEnd + 0.05 &&
+          w.endSec > w.startSec + 0.02;
+        const s = origInRange
+          ? round2(Math.max(segStart, Math.min(segEnd - 0.02, w.startSec)))
+          : round2(segStart + i * step);
+        const e = origInRange
+          ? round2(Math.max(s + 0.02, Math.min(segEnd, w.endSec)))
+          : round2(segStart + (i + 1) * step);
+        return { ...w, startSec: s, endSec: e };
+      });
+    };
+
+    const splitCaptionChunk = (
+      cap: CaptionChunk
+    ): [CaptionChunk, CaptionChunk] => {
+      const newId = makeId("cap");
+      let leftWords: CaptionChunk["words"] = [];
+      let rightWords: CaptionChunk["words"] = [];
+      if (cap.words.length >= 2) {
+        leftWords = cap.words.filter((w) => (w.startSec + w.endSec) / 2 < t);
+        rightWords = cap.words.filter((w) => (w.startSec + w.endSec) / 2 >= t);
+        if (leftWords.length === 0 || rightWords.length === 0) {
+          const midIdx = Math.max(1, Math.floor(cap.words.length / 2));
+          leftWords = cap.words.slice(0, midIdx);
+          rightWords = cap.words.slice(midIdx);
+        }
+      } else if (cap.words.length === 1) {
+        leftWords = [{ ...cap.words[0] }];
+        rightWords = [{ ...cap.words[0] }];
+      }
+      const first: CaptionChunk = {
+        ...cap,
+        endSec: t,
+        words: clampWords(leftWords, cap.startSec, t),
+      };
+      const second: CaptionChunk = {
+        ...cap,
+        id: newId,
+        startSec: t,
+        words: clampWords(rightWords, t, cap.endSec),
+      };
+      return [first, second];
+    };
+
+    const splitGraphicItem = (
+      g: GraphicOverlay
+    ): [GraphicOverlay, GraphicOverlay] => {
+      const newId = makeId("g");
+      const first: GraphicOverlay = { ...g, endSec: t };
+      const second: GraphicOverlay = {
+        ...structuredClone(g),
+        id: newId,
+        startSec: t,
+      };
+      return [first, second];
+    };
+
+    const splitSceneItem = (
+      s: SceneSegment
+    ): [SceneSegment, SceneSegment] => {
+      const newId = makeId("scene");
+      const first: SceneSegment = { ...s, endSec: t };
+      const second: SceneSegment = {
+        ...s,
+        id: newId,
+        startSec: t,
+        layout:
+          s.layout === "broll-cutaway"
+            ? "broll-cutaway"
+            : s.layout === "talking-head"
+            ? "editorial-split"
+            : "talking-head",
+        sfxOnEnter: "air_whoosh" as const,
+      };
+      return [first, second];
+    };
+
+    // 1) If a specific clip is selected AND the playhead is inside it, split ONLY that clip
+    if (selection?.kind === "caption") {
+      const idx = timeline.captions.findIndex(
+        (c) => c.id === selection.id && t > c.startSec + 0.08 && t < c.endSec - 0.08
+      );
+      if (idx >= 0) {
+        const [first, second] = splitCaptionChunk(timeline.captions[idx]);
+        const nextCaptions = [...timeline.captions];
+        nextCaptions.splice(idx, 1, first, second);
+        commitTimeline({ ...timeline, captions: nextCaptions });
+        setSelection({ kind: "caption", id: second.id });
+        setStatusMsg(`Subtitle dipotong di ${t.toFixed(2)}s.`);
+        return;
+      }
+    } else if (selection?.kind === "graphic") {
+      const idx = timeline.graphics.findIndex(
+        (g) => g.id === selection.id && t > g.startSec + 0.15 && t < g.endSec - 0.15
+      );
+      if (idx >= 0) {
+        const [first, second] = splitGraphicItem(timeline.graphics[idx]);
+        const nextGraphics = [...timeline.graphics];
+        nextGraphics.splice(idx, 1, first, second);
+        commitTimeline({ ...timeline, graphics: nextGraphics });
+        setSelection({ kind: "graphic", id: second.id });
+        setStatusMsg(`Grafis dipotong di ${t.toFixed(2)}s.`);
+        return;
+      }
+    } else if (selection?.kind === "scene") {
+      const idx = timeline.scenes.findIndex(
+        (s) => s.id === selection.id && t > s.startSec + 0.25 && t < s.endSec - 0.25
+      );
+      if (idx >= 0) {
+        const [first, second] = splitSceneItem(timeline.scenes[idx]);
+        const nextScenes = [...timeline.scenes];
+        nextScenes.splice(idx, 1, first, second);
+        commitTimeline({ ...timeline, scenes: nextScenes });
+        setSelection({ kind: "scene", id: second.id });
+        setStatusMsg(`Scene dipotong di ${t.toFixed(2)}s.`);
+        return;
+      }
+    }
+
+    // 2) Otherwise (no clip selected, or playhead is outside the selected clip):
+    //    split ALL tracks crossing the playhead (Subtitles, Grafis, Scenes) in one Undo step
+    let splitCapCount = 0;
+    let splitGfxCount = 0;
+    let splitSceneCount = 0;
+    let nextSel: NleSelection = null;
+
+    const nextCaptions: CaptionChunk[] = [];
+    for (const c of timeline.captions) {
+      if (t > c.startSec + 0.08 && t < c.endSec - 0.08) {
+        const [first, second] = splitCaptionChunk(c);
+        nextCaptions.push(first, second);
+        splitCapCount++;
+        if (!nextSel) nextSel = { kind: "caption", id: second.id };
+      } else {
+        nextCaptions.push(c);
+      }
+    }
+
+    const nextGraphics: GraphicOverlay[] = [];
+    for (const g of timeline.graphics) {
+      if (t > g.startSec + 0.15 && t < g.endSec - 0.15) {
+        const [first, second] = splitGraphicItem(g);
+        nextGraphics.push(first, second);
+        splitGfxCount++;
+        if (!nextSel) nextSel = { kind: "graphic", id: second.id };
+      } else {
+        nextGraphics.push(g);
+      }
+    }
+
+    const nextScenes: SceneSegment[] = [];
+    for (const s of timeline.scenes) {
+      if (t > s.startSec + 0.25 && t < s.endSec - 0.25) {
+        const [first, second] = splitSceneItem(s);
+        nextScenes.push(first, second);
+        splitSceneCount++;
+        if (!nextSel) nextSel = { kind: "scene", id: second.id };
+      } else {
+        nextScenes.push(s);
+      }
+    }
+
+    const totalSplits = splitCapCount + splitGfxCount + splitSceneCount;
+    if (totalSplits === 0) {
+      setStatusMsg(
+        "Geser playhead ke tengah Subtitle, Grafis, atau Scene untuk split (Ctrl+B)."
+      );
       return;
     }
-    const target = timeline.scenes[idx];
-    const newId = `scene-${Date.now().toString(36).slice(-4)}`;
-    const first = { ...target, endSec: t };
-    const second = {
-      ...target,
-      id: newId,
-      startSec: t,
-      layout:
-        target.layout === "talking-head"
-          ? ("editorial-split" as const)
-          : ("talking-head" as const),
-      sfxOnEnter: "air_whoosh" as const,
-    };
-    const nextScenes = [...timeline.scenes];
-    nextScenes.splice(idx, 1, first, second);
-    commitTimeline({ ...timeline, scenes: nextScenes });
-    setSelection({ kind: "scene", id: newId });
-    setStatusMsg(`Scene dipotong di ${t.toFixed(2)}s.`);
-  }, [timeline, currentTimeSec, commitTimeline]);
+
+    commitTimeline({
+      ...timeline,
+      captions: nextCaptions,
+      graphics: nextGraphics,
+      scenes: nextScenes,
+    });
+    if (nextSel) setSelection(nextSel);
+
+    const parts: string[] = [];
+    if (splitCapCount > 0) parts.push(`${splitCapCount} Subtitle`);
+    if (splitGfxCount > 0) parts.push(`${splitGfxCount} Grafis`);
+    if (splitSceneCount > 0) parts.push(`${splitSceneCount} Scene`);
+    setStatusMsg(`Dipotong di ${t.toFixed(2)}s (${parts.join(", ")}).`);
+  }, [timeline, currentTimeSec, selection, commitTimeline]);
 
   const handleAddGraphicAtPlayhead = useCallback(
     (type: GraphicOverlay["type"]) => {
@@ -713,6 +938,14 @@ export const TimelineEditorView: React.FC<{
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        if (!inInput) {
+          e.preventDefault();
+          handleSplitAtPlayhead();
+        }
+        return;
+      }
+
       if (inInput) return;
 
       if (e.code === "Space") {
@@ -726,7 +959,7 @@ export const TimelineEditorView: React.FC<{
         seekTo(currentTimeSec + (e.shiftKey ? 1 : 0.1));
       } else if (e.key.toLowerCase() === "s") {
         e.preventDefault();
-        handleSplitSceneAtPlayhead();
+        handleSplitAtPlayhead();
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (selection) {
           e.preventDefault();
@@ -742,7 +975,7 @@ export const TimelineEditorView: React.FC<{
     selection,
     togglePlay,
     seekTo,
-    handleSplitSceneAtPlayhead,
+    handleSplitAtPlayhead,
     handleDeleteSelected,
     handleUndo,
     handleRedo,
@@ -835,9 +1068,54 @@ export const TimelineEditorView: React.FC<{
       const dxSec = rawDxPx / pxPerSec;
       const maxDur = timeline.durationSec;
 
+      // Collect magnetic snap targets across ALL tracks (Subtitle, Grafis, Scene, SFX, Playhead, 0, end)
+      const useSnap = snapEnabled && !e.altKey;
+      const snapThresholdSec = Math.max(0.06, 10 / Math.max(20, pxPerSec));
+      const snapTargets: number[] = [];
+      if (useSnap) {
+        snapTargets.push(0, maxDur, currentTimeSec);
+        for (const c of drag.snapshot.captions) {
+          if (drag.kind === "caption" && c.id === drag.id) continue;
+          snapTargets.push(c.startSec, c.endSec);
+        }
+        for (const g of drag.snapshot.graphics) {
+          if (drag.kind === "graphic" && g.id === drag.id) continue;
+          snapTargets.push(g.startSec, g.endSec);
+        }
+        for (const s of drag.snapshot.scenes) {
+          if (drag.kind === "scene" && s.id === drag.id) continue;
+          snapTargets.push(s.startSec, s.endSec);
+        }
+        for (const ev of drag.snapshot.sfxEvents) {
+          if (drag.kind === "sfx" && ev.id === drag.id) continue;
+          if (ev.type !== "none") snapTargets.push(ev.timeSec);
+        }
+      }
+
+      const findSnap = (val: number): number | null => {
+        if (!useSnap) return null;
+        let best: number | null = null;
+        let bestDist = snapThresholdSec;
+        for (const t of snapTargets) {
+          const d = Math.abs(val - t);
+          if (d <= bestDist) {
+            bestDist = d;
+            best = t;
+          }
+        }
+        return best;
+      };
+
       if (drag.kind === "sfx") {
-        const nextT = round2(Math.max(0, Math.min(maxDur, drag.origStart + dxSec)));
-        setDragReadout(`SFX @ ${nextT.toFixed(2)}s`);
+        let nextT = round2(Math.max(0, Math.min(maxDur, drag.origStart + dxSec)));
+        const snapped = findSnap(nextT);
+        if (snapped != null) {
+          nextT = round2(Math.max(0, Math.min(maxDur, snapped)));
+          setSnapGuideSec(nextT);
+        } else {
+          setSnapGuideSec(null);
+        }
+        setDragReadout(`SFX @ ${nextT.toFixed(2)}s${snapped != null ? " • SNAP" : ""}`);
         setTimeline({
           ...drag.snapshot,
           sfxEvents: drag.snapshot.sfxEvents.map((s) =>
@@ -851,18 +1129,45 @@ export const TimelineEditorView: React.FC<{
       const dur = drag.origEnd - drag.origStart;
       let nextStart = drag.origStart;
       let nextEnd = drag.origEnd;
+      let activeSnapAt: number | null = null;
 
       if (drag.mode === "move") {
         nextStart = round2(Math.max(0, Math.min(maxDur - dur, drag.origStart + dxSec)));
         nextEnd = round2(nextStart + dur);
+        const snapS = findSnap(nextStart);
+        const snapE = findSnap(nextEnd);
+        const distS = snapS != null ? Math.abs(nextStart - snapS) : Infinity;
+        const distE = snapE != null ? Math.abs(nextEnd - snapE) : Infinity;
+        if (snapS != null && distS <= distE) {
+          const clampedS = round2(Math.max(0, Math.min(maxDur - dur, snapS)));
+          nextStart = clampedS;
+          nextEnd = round2(clampedS + dur);
+          activeSnapAt = nextStart;
+        } else if (snapE != null) {
+          const clampedE = round2(Math.max(dur, Math.min(maxDur, snapE)));
+          nextEnd = clampedE;
+          nextStart = round2(clampedE - dur);
+          activeSnapAt = nextEnd;
+        }
       } else if (drag.mode === "trim-start") {
         nextStart = round2(Math.max(0, Math.min(drag.origEnd - 0.25, drag.origStart + dxSec)));
+        const snapS = findSnap(nextStart);
+        if (snapS != null && snapS >= 0 && snapS <= drag.origEnd - 0.25) {
+          nextStart = round2(snapS);
+          activeSnapAt = nextStart;
+        }
       } else if (drag.mode === "trim-end") {
         nextEnd = round2(Math.min(maxDur, Math.max(drag.origStart + 0.25, drag.origEnd + dxSec)));
+        const snapE = findSnap(nextEnd);
+        if (snapE != null && snapE >= drag.origStart + 0.25 && snapE <= maxDur) {
+          nextEnd = round2(snapE);
+          activeSnapAt = nextEnd;
+        }
       }
 
+      setSnapGuideSec(activeSnapAt);
       setDragReadout(
-        `${nextStart.toFixed(2)}s – ${nextEnd.toFixed(2)}s (${(nextEnd - nextStart).toFixed(2)}s)`
+        `${nextStart.toFixed(2)}s – ${nextEnd.toFixed(2)}s (${(nextEnd - nextStart).toFixed(2)}s)${activeSnapAt != null ? " • SNAP" : ""}`
       );
 
       if (drag.kind === "graphic") {
@@ -927,18 +1232,21 @@ export const TimelineEditorView: React.FC<{
       if (drag?.mode === "resize-preview") {
         setResizingPreview(false);
       }
-      if (
+      const wasMoved = Boolean(
         drag &&
-        drag.mode !== "scrub" &&
-        drag.mode !== "minimap" &&
-        drag.mode !== "resize-preview" &&
-        drag.hasMoved
-      ) {
+          drag.mode !== "scrub" &&
+          drag.mode !== "minimap" &&
+          drag.mode !== "resize-preview" &&
+          drag.hasMoved
+      );
+      lastPointerDraggedRef.current = wasMoved;
+      if (wasMoved && drag && "snapshot" in drag) {
         setUndoStack((u) => [...u.slice(-39), drag.snapshot]);
         setRedoStack([]);
       }
       dragRef.current = null;
       setDragReadout(null);
+      setSnapGuideSec(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -947,7 +1255,7 @@ export const TimelineEditorView: React.FC<{
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
-  }, [timeline, pxPerSec, seekTo, manualLanes]);
+  }, [timeline, pxPerSec, seekTo, manualLanes, snapEnabled, currentTimeSec]);
 
   const activeBrand = useMemo(() => {
     if (!timeline) return brands[0];
@@ -955,7 +1263,38 @@ export const TimelineEditorView: React.FC<{
   }, [brands, timeline]);
 
   const durationSec = timeline?.durationSec ?? 60;
-  const trackTotalWidth = Math.max(920, Math.ceil(durationSec * pxPerSec) + 120);
+  // Add half-viewport trailing room so the red playhead stays dead-center all the way to the final frame
+  const trackTotalWidth = Math.max(
+    920,
+    Math.ceil(durationSec * pxPerSec) + Math.max(140, Math.round(viewportWidthPx * 0.5))
+  );
+
+  // Smooth Auto-Follow during playback: once playhead reaches/passes center or leaves viewport,
+  // lock the red playhead dead-center while the timeline glides continuously underneath!
+  useEffect(() => {
+    if (!isActive || !isPlaying || !autoFollowPlayhead) return;
+    if (dragRef.current?.mode === "scrub" || dragRef.current?.mode === "minimap") return;
+    const el = timelineScrollRef.current;
+    if (!el || el.clientWidth <= 0) return;
+
+    const viewW = el.clientWidth;
+    const halfW = viewW / 2;
+    const playheadX = currentTimeSec * pxPerSec;
+    const viewStart = el.scrollLeft;
+    const viewEnd = viewStart + viewW;
+    const maxScroll = Math.max(0, el.scrollWidth - viewW);
+
+    const passedCenter = playheadX >= viewStart + halfW;
+    const offScreen = playheadX < viewStart + 24 || playheadX > viewEnd - 24;
+
+    if (passedCenter || offScreen) {
+      const targetScroll = Math.max(0, Math.min(maxScroll, playheadX - halfW));
+      if (Math.abs(el.scrollLeft - targetScroll) >= 0.5) {
+        el.scrollLeft = targetScroll;
+        setScrollLeftPx(el.scrollLeft);
+      }
+    }
+  }, [isActive, isPlaying, currentTimeSec, pxPerSec, autoFollowPlayhead]);
 
   // Reset manual/pinned lanes when switching projects so each project starts clean
   useEffect(() => {
@@ -1159,6 +1498,35 @@ export const TimelineEditorView: React.FC<{
     };
   };
 
+  const jumpToClipPreview = (
+    startSec: number,
+    endSec: number,
+    clickClientX?: number,
+    preferClickPoint = false
+  ) => {
+    if (lastPointerDraggedRef.current) {
+      lastPointerDraggedRef.current = false;
+      return;
+    }
+    const dur = Math.max(0.05, endSec - startSec);
+    if (preferClickPoint && clickClientX != null && lanesRef.current) {
+      const rect = lanesRef.current.getBoundingClientRect();
+      const clickedSec = (clickClientX - rect.left) / pxPerSec;
+      const clamped = Math.max(
+        startSec + Math.min(0.08, dur * 0.2),
+        Math.min(endSec - Math.min(0.05, dur * 0.2), clickedSec)
+      );
+      seekTo(clamped);
+      return;
+    }
+    // Jump slightly past entrance animation (~0.45s or 35% of clip) so graphic/subtitle is 100% visible!
+    const visibleSec = Math.min(
+      endSec - Math.min(0.04, dur * 0.15),
+      startSec + Math.min(0.45, dur * 0.35)
+    );
+    seekTo(Math.max(startSec, visibleSec));
+  };
+
   const startScrub = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1334,6 +1702,29 @@ export const TimelineEditorView: React.FC<{
                 initialFrame={lastSavedFrameRef.current}
                 onFrameUpdate={handlePlayerFrameUpdate}
                 onPlayStateChange={setIsPlaying}
+                onMoveWatermark={(xPct, yPct) => {
+                  setTimeline((prev) => {
+                    if (!prev) return prev;
+                    const currWm = prev.watermark ?? {
+                      position: "top-left" as const,
+                      opacity: 0.88,
+                      sizePx: 110,
+                    };
+                    return {
+                      ...prev,
+                      watermark: { ...currWm, xPct, yPct },
+                    };
+                  });
+                  setDirty(true);
+                }}
+                onMoveCaption={(offsetX, offsetY) => {
+                  setTimeline((prev) =>
+                    prev
+                      ? { ...prev, captionOffsetX: offsetX, captionOffsetY: offsetY }
+                      : prev
+                  );
+                  setDirty(true);
+                }}
               />
 
               {/* Pro Transport Bar */}
@@ -1432,10 +1823,11 @@ export const TimelineEditorView: React.FC<{
                 projectId={selectedProjectId ?? timeline.projectId}
                 timeline={timeline}
                 brands={brands}
+                licenseStatus={licenseStatus}
                 selection={selection}
                 currentTimeSec={currentTimeSec}
                 onUpdateTimeline={(next) => commitTimeline(next)}
-                onSplitSceneAtPlayhead={handleSplitSceneAtPlayhead}
+                onSplitSceneAtPlayhead={handleSplitAtPlayhead}
                 onAddGraphicAtPlayhead={handleAddGraphicAtPlayhead}
                 onAddCaptionAtPlayhead={handleAddCaptionAtPlayhead}
                 onAddSfxAtPlayhead={handleAddSfxAtPlayhead}
@@ -1482,10 +1874,17 @@ export const TimelineEditorView: React.FC<{
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={handleSplitSceneAtPlayhead}
-                  title="Potong Scene di Playhead (S)"
+                  onClick={handleSplitAtPlayhead}
+                  title="Potong / Split Subtitle, Grafis, atau Scene di Playhead (Ctrl+B atau S)"
                 >
-                  <Scissors size={13} /> Split Scene
+                  <Scissors size={13} />{" "}
+                  {selection?.kind === "caption"
+                    ? "Split Subtitle"
+                    : selection?.kind === "graphic"
+                    ? "Split Grafis"
+                    : selection?.kind === "scene"
+                    ? "Split Scene"
+                    : "Split (Ctrl+B)"}
                 </button>
 
                 <div style={{ position: "relative" }}>
@@ -1554,6 +1953,32 @@ export const TimelineEditorView: React.FC<{
                 {dragReadout && (
                   <span className="nle-drag-readout">{dragReadout}</span>
                 )}
+                <button
+                  type="button"
+                  className={`btn btn-sm ${snapEnabled ? "btn-accent-soft" : ""}`}
+                  style={{ padding: "4px 8px", fontSize: 11 }}
+                  onClick={() => setSnapEnabled((v) => !v)}
+                  title={bi(
+                    "Aktifkan Snap magnetik saat menggeser/memotong klip (tahan Alt untuk bebas sementara)",
+                    "Toggle magnetic snapping when dragging/trimming clips (hold Alt to bypass)"
+                  )}
+                >
+                  <Magnet size={12} />
+                  Snap
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${autoFollowPlayhead ? "btn-accent-soft" : ""}`}
+                  style={{ padding: "4px 8px", fontSize: 11 }}
+                  onClick={() => setAutoFollowPlayhead((v) => !v)}
+                  title={bi(
+                    "Otomatis geser timeline agar jarum playhead selalu di tengah saat diputar",
+                    "Auto-scroll timeline to keep playhead centered during playback"
+                  )}
+                >
+                  <Crosshair size={12} />
+                  {bi("Ikuti Jarum", "Auto-Follow")}
+                </button>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -1704,7 +2129,21 @@ export const TimelineEditorView: React.FC<{
                   className="nle-tracks-inner"
                   ref={lanesRef}
                   style={{ width: trackTotalWidth }}
-                  onClick={() => setSelection(null)}
+                  onClick={(e) => {
+                    setSelection(null);
+                    if (lastPointerDraggedRef.current) {
+                      lastPointerDraggedRef.current = false;
+                      return;
+                    }
+                    if (lanesRef.current && timeline) {
+                      const rect = lanesRef.current.getBoundingClientRect();
+                      const targetSec = Math.max(
+                        0,
+                        Math.min(timeline.durationSec, (e.clientX - rect.left) / pxPerSec)
+                      );
+                      seekTo(targetSec);
+                    }
+                  }}
                 >
                   {/* Subtle vertical time grid lines across lanes */}
                   <div className="nle-grid-lines" aria-hidden="true">
@@ -1758,6 +2197,7 @@ export const TimelineEditorView: React.FC<{
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "graphic", id: g.id });
+                            jumpToClipPreview(g.startSec, g.endSec);
                           }}
                           onPointerDown={(e) =>
                             startClipDrag(e, "move", "graphic", g.id, g.startSec, g.endSec, lane)
@@ -1811,6 +2251,7 @@ export const TimelineEditorView: React.FC<{
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "caption", id: c.id });
+                            jumpToClipPreview(c.startSec, c.endSec);
                           }}
                           onPointerDown={(e) =>
                             startClipDrag(e, "move", "caption", c.id, c.startSec, c.endSec, lane)
@@ -1860,6 +2301,7 @@ export const TimelineEditorView: React.FC<{
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "scene", id: s.id });
+                            jumpToClipPreview(s.startSec, s.endSec, e.clientX, true);
                           }}
                           onPointerDown={(e) =>
                             startClipDrag(e, "move", "scene", s.id, s.startSec, s.endSec, lane)
@@ -1920,6 +2362,11 @@ export const TimelineEditorView: React.FC<{
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelection({ kind: "sfx", id: ev.id });
+                            if (!lastPointerDraggedRef.current) {
+                              seekTo(ev.timeSec);
+                            } else {
+                              lastPointerDraggedRef.current = false;
+                            }
                           }}
                           onPointerDown={(e) =>
                             startClipDrag(
@@ -1939,6 +2386,14 @@ export const TimelineEditorView: React.FC<{
                       );
                     })}
                   </div>
+
+                  {/* MAGNETIC SNAP ALIGNMENT GUIDE LINE */}
+                  {snapGuideSec != null && (
+                    <div
+                      className="nle-snap-guide"
+                      style={{ left: snapGuideSec * pxPerSec }}
+                    />
+                  )}
 
                   {/* RED PLAYHEAD LINE */}
                   <div

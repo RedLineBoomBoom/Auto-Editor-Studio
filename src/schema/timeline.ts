@@ -255,6 +255,10 @@ export const EditingStyleSchema = z.enum([
   "lime-kinetic",
   "saas-studio",
   "apple-keynote",
+  "amber-noir",
+  "quiet-luxury",
+  "kinetic-lime",
+  "royal-cobalt",
   "auto-mix",
 ]);
 export type EditingStyle = z.infer<typeof EditingStyleSchema>;
@@ -265,6 +269,8 @@ export const WatermarkConfigSchema = z.object({
   position: z
     .enum(["top-left", "top-right", "bottom-left", "bottom-right"])
     .default("top-left"),
+  xPct: z.number().min(0).max(100).optional(),
+  yPct: z.number().min(0).max(100).optional(),
   opacity: z.number().min(0.1).max(1).default(0.88),
   sizePx: z.number().min(32).max(280).default(110),
 });
@@ -287,6 +293,7 @@ export const TimelineEDLSchema = z.object({
   durationSec: z.number().positive(),
   source: z.object({
     talkingHeadUrl: z.string(),
+    subjectForegroundUrl: z.string().optional(),
     sourceAspect: z.enum(["9:16", "16:9", "other"]).default("9:16"),
     faceCenterX: z.number().min(0).max(1).default(0.5),
     faceCenterY: z.number().min(0).max(1).default(0.38),
@@ -304,7 +311,8 @@ export const TimelineEDLSchema = z.object({
   scenes: z.array(SceneSegmentSchema).min(1),
   cameraShots: z.array(CameraShotSchema).default([]),
   captions: z.array(CaptionChunkSchema).default([]),
-  captionOffsetY: z.number().min(-600).max(400).optional(),
+  captionOffsetX: z.number().min(-420).max(420).optional(),
+  captionOffsetY: z.number().min(-900).max(500).optional(),
   graphics: z.array(GraphicOverlaySchema).default([]),
   sfxEvents: z.array(SfxEventSchema).default([]),
   watermark: WatermarkConfigSchema.optional(),

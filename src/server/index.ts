@@ -36,6 +36,15 @@ import {
 } from "../utils/projectPaths.js";
 import { getHardwareProfile } from "../utils/system.js";
 import { jobManager } from "./jobs.js";
+import {
+  activateLicenseKey,
+  deactivateLicense,
+  enforceTimelineEntitlements,
+  getActiveEntitlements,
+  getLicenseStatus,
+  requireValidLicense,
+  syncLicenseFromServer,
+} from "./license.js";
 
 const PORT = Number(process.env.AUTO_EDITOR_PORT ?? 4321);
 const ENV_PATH = path.join(ROOT_DIR, ".env");
@@ -206,6 +215,7 @@ function upsertEnvFile(updates: Record<string, string>) {
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
+app.use(requireValidLicense);
 
 // Temporary upload staging directory (always local to app root; moveFileSafe handles cross-drive output dirs)
 const uploadTempDir = ensureDir(path.join(DEFAULT_PROJECTS_DIR, ".uploads_tmp"));
@@ -215,10 +225,48 @@ const upload = multer({
 });
 
 // =========================================================================
-// HEALTH & SETTINGS
+// HEALTH, LICENSE & SETTINGS
 // =========================================================================
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, version: "0.3.0" });
+  res.json({ ok: true, version: "0.4.0" });
+});
+
+app.get("/api/license/status", (_req, res) => {
+  res.json(getLicenseStatus());
+});
+
+app.post("/api/license/activate", async (req, res) => {
+  try {
+    const body = req.body as { key?: string };
+    const key = String(body?.key ?? "").trim();
+    if (!key) {
+      res.status(400).json({ error: "License Key tidak boleh kosong." });
+      return;
+    }
+    const status = await activateLicenseKey(key);
+    if (!status.licensed) {
+      res.status(400).json({
+        error: status.reason ?? "License Key tidak valid.",
+        status,
+      });
+      return;
+    }
+    res.json({ ok: true, status });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+});
+
+app.post("/api/license/sync", async (_req, res) => {
+  const result = await syncLicenseFromServer();
+  res.json(result);
+});
+
+app.post("/api/license/deactivate", async (_req, res) => {
+  const status = await deactivateLicense();
+  res.json({ ok: true, status });
 });
 
 app.get("/api/settings", (_req, res) => {
@@ -644,9 +692,7 @@ app.get("/api/projects/:id", async (req, res) => {
   const previewMp4 = findProjectPreviewMp4(outputDir, stem);
   const roughCutPath = path.join(dataDir, "work", "roughcut.mp4");
   let resolvedSourceUrl: string | null = null;
-  if (fs.existsSync(roughCutPath)) {
-    resolvedSourceUrl = `/api/projects/${encodeURIComponent(id)}/media/work/roughcut.mp4?t=${fs.statSync(roughCutPath).mtimeMs}`;
-  } else if (
+  if (
     timeline?.source?.talkingHeadUrl &&
     fs.existsSync(timeline.source.talkingHeadUrl) &&
     isInsideDir(dataDir, timeline.source.talkingHeadUrl)
@@ -658,6 +704,8 @@ app.get("/api/projects/:id", async (req, res) => {
       .split("/")
       .map(encodeURIComponent)
       .join("/")}?t=${fs.statSync(timeline.source.talkingHeadUrl).mtimeMs}`;
+  } else if (fs.existsSync(roughCutPath)) {
+    resolvedSourceUrl = `/api/projects/${encodeURIComponent(id)}/media/work/roughcut.mp4?t=${fs.statSync(roughCutPath).mtimeMs}`;
   }
 
   const exportedFiles = listProjectExportedFiles(outputDir, stem).map((f) => ({
@@ -798,7 +846,7 @@ app.put("/api/projects/:id/timeline", async (req, res) => {
   try {
     const paths = resolveProjectPaths(req.params.id);
     const timelinePath = path.join(paths.dataDir, "timeline.json");
-    const parsed = TimelineEDLSchema.parse(req.body);
+    const parsed = enforceTimelineEntitlements(TimelineEDLSchema.parse(req.body));
     if (req.query.preserveSfx !== "1") {
       const { buildSfxEventsFromTimeline } = await import("../pipeline/director.js");
       parsed.sfxEvents = buildSfxEventsFromTimeline(parsed.scenes, parsed.graphics);
@@ -928,7 +976,8 @@ app.post("/api/projects/:id/trim-duration", async (req, res) => {
       return;
     }
 
-    // Trim roughcut.mp4 cleanly via FFmpeg into a temp file then swap atomically
+    // Trim roughcut.mp4 cleanly via FFmpeg (with Windows file-lock safe swap/versioned fallback!)
+    let activeRoughCutPath = roughCutPath;
     if (trimStart > 0.04 || trimEnd < oldDur - 0.04) {
       const { trimVideoWindow } = await import("../pipeline/clipper.js");
       const tmpOut = path.join(paths.dataDir, "work", `roughcut_trim_${Date.now()}.mp4`);
@@ -938,7 +987,20 @@ app.post("/api/projects/:id/trim-duration", async (req, res) => {
         endSec: trimEnd,
         outputPath: tmpOut,
       });
-      fs.renameSync(tmpOut, roughCutPath);
+      let swapped = false;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          fs.renameSync(tmpOut, roughCutPath);
+          swapped = true;
+          break;
+        } catch {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+      if (!swapped) {
+        // Keep the cleanly trimmed versioned file if Windows still locks the old roughcut.mp4
+        activeRoughCutPath = tmpOut;
+      }
     }
 
     // Shift & clamp scenes, captions, graphics, cameraShots, and sfxEvents into [0, newDur]
@@ -1026,6 +1088,10 @@ app.post("/api/projects/:id/trim-duration", async (req, res) => {
     const updated = TimelineEDLSchema.parse({
       ...tl,
       durationSec: newDur,
+      source: {
+        ...tl.source,
+        talkingHeadUrl: activeRoughCutPath,
+      },
       sourceWindow: nextSourceWindow,
       scenes: nextScenes,
       captions: nextCaptions,
@@ -1036,15 +1102,80 @@ app.post("/api/projects/:id/trim-duration", async (req, res) => {
     fs.writeFileSync(timelinePath, JSON.stringify(updated, null, 2));
 
     let job = null;
+    let fastTrimmed = false;
     if (req.body?.renderAfter === true) {
       const brandIdOverride = req.body?.brandId ? String(req.body.brandId) : undefined;
       const exportOptions = req.body?.exportOptions
         ? ExportOptionsSchema.parse(req.body.exportOptions)
         : undefined;
-      job = jobManager.startRenderOnly(paths.id, brandIdOverride, exportOptions);
+      const stem = getOutputStemFromTimeline(updated);
+      const existingPreview = findProjectPreviewMp4(paths.outputDir, stem);
+      const sameBrand = !brandIdOverride || brandIdOverride === tl.brandId;
+
+      if (existingPreview && sameBrand && fs.existsSync(existingPreview.fullPath)) {
+        // FAST DELTA-FREE TRIM: Cut the already-rendered final MP4 directly via FFmpeg
+        // without re-rendering existing Remotion frames — 100% preserves original quality & edit!
+        const { runFfmpeg } = await import("../utils/ffmpeg.js");
+        const fadeOutStart = Math.max(0, newDur - 0.12);
+        const tmpFinal = path.join(
+          paths.dataDir,
+          "work",
+          `final_trim_${Date.now()}.mp4`
+        );
+        await runFfmpeg([
+          "-ss",
+          trimStart.toFixed(3),
+          "-i",
+          existingPreview.fullPath,
+          "-t",
+          newDur.toFixed(3),
+          "-c:v",
+          "libx264",
+          "-preset",
+          "fast",
+          "-crf",
+          String(exportOptions?.crf ?? 18),
+          "-pix_fmt",
+          "yuv420p",
+          "-af",
+          `afade=t=in:st=0:d=0.06,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=0.12`,
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-movflags",
+          "+faststart",
+          tmpFinal,
+        ]);
+        let swappedFinal = false;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          try {
+            moveFileSafe(tmpFinal, existingPreview.fullPath);
+            swappedFinal = true;
+            break;
+          } catch {
+            try {
+              fs.copyFileSync(tmpFinal, existingPreview.fullPath);
+              fs.rmSync(tmpFinal, { force: true });
+              swappedFinal = true;
+              break;
+            } catch {
+              await new Promise((r) => setTimeout(r, 300));
+            }
+          }
+        }
+        if (!swappedFinal) {
+          throw new Error(
+            "File video final sedang dikunci oleh pemutar lain. Tutup pemutar video lalu coba lagi."
+          );
+        }
+        fastTrimmed = true;
+      } else {
+        job = jobManager.startRenderOnly(paths.id, brandIdOverride, exportOptions);
+      }
     }
 
-    res.json({ ok: true, timeline: updated, job });
+    res.json({ ok: true, timeline: updated, job, fastTrimmed });
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : "Gagal memotong durasi video",
@@ -1265,7 +1396,15 @@ app.post(
         return;
       }
 
-      const brandId = String(req.body.brandId ?? "warm-paper");
+      const ent = getActiveEntitlements();
+      const rawBrandId = String(req.body.brandId ?? "warm-paper");
+      if (ent.allowedBrandIds && !ent.allowedBrandIds.includes(rawBrandId)) {
+        res.status(403).json({
+          error: `Template "${rawBrandId}" terkunci di paket ${ent.tier}. Upgrade ke PRO / STUDIO untuk membuka semua 14 Brand Kits.`,
+        });
+        return;
+      }
+      const brandId = rawBrandId;
       const rawName = String(
         req.body.projectId ||
           req.body.youtubeTitle ||
@@ -1323,7 +1462,9 @@ app.post(
       });
 
       const styleMode =
-        req.body.styleMode === "generative" ? "generative" : "static";
+        req.body.styleMode === "generative" && ent.allowGenerativeStyle
+          ? "generative"
+          : "static";
       const allowedStyles = new Set([
         "brand-default",
         "editorial-split",
@@ -1336,6 +1477,10 @@ app.post(
         "lime-kinetic",
         "saas-studio",
         "apple-keynote",
+        "amber-noir",
+        "quiet-luxury",
+        "kinetic-lime",
+        "royal-cobalt",
         "auto-mix",
       ]);
       const rawStyle = String(req.body.editingStyle ?? "brand-default");
@@ -1359,10 +1504,11 @@ app.post(
 
       const rawBrollMode = String(req.body.autoBrollMode ?? "off");
       const autoBrollMode: AutoBRollMode =
-        rawBrollMode === "hybrid" ||
-        rawBrollMode === "stock" ||
-        rawBrollMode === "ai-motion" ||
-        rawBrollMode === "ai-video"
+        ent.allowAutoBRoll &&
+        (rawBrollMode === "hybrid" ||
+          rawBrollMode === "stock" ||
+          rawBrollMode === "ai-motion" ||
+          rawBrollMode === "ai-video")
           ? rawBrollMode
           : "off";
       const autoBrollCount = req.body.autoBrollCount
@@ -1396,7 +1542,13 @@ app.post(
         targetClipSec: req.body.targetClipSec
           ? Number(req.body.targetClipSec)
           : 60,
-        clipCount: req.body.clipCount ? Number(req.body.clipCount) : 1,
+        clipCount: Math.max(
+          1,
+          Math.min(
+            ent.maxClipCount,
+            req.body.clipCount ? Number(req.body.clipCount) : 1
+          )
+        ),
         skipRetake: req.body.skipRetake === "true",
         skipImages: req.body.skipImages === "true",
         skipQa: req.body.skipQa === "true",
@@ -1406,6 +1558,12 @@ app.post(
         editingStyle,
         variationSeed,
         batchDiversity,
+        enableTextBehindSubject:
+          req.body.enableTextBehindSubject === "true"
+            ? true
+            : req.body.enableTextBehindSubject === "false"
+              ? false
+              : undefined,
       });
 
       res.json({ job });
@@ -1419,10 +1577,21 @@ app.post(
 
 app.post("/api/jobs/render/:projectId", (req, res) => {
   try {
+    const ent = getActiveEntitlements();
     const projectId = sanitizeSlug(req.params.projectId);
     const brandIdOverride = req.body?.brandId
       ? String(req.body.brandId)
       : undefined;
+    if (
+      brandIdOverride &&
+      ent.allowedBrandIds &&
+      !ent.allowedBrandIds.includes(brandIdOverride)
+    ) {
+      res.status(403).json({
+        error: `Template "${brandIdOverride}" terkunci di paket ${ent.tier}. Upgrade ke PRO / STUDIO untuk membuka semua 14 Brand Kits.`,
+      });
+      return;
+    }
     const exportOptions = req.body?.exportOptions
       ? ExportOptionsSchema.parse(req.body.exportOptions)
       : undefined;

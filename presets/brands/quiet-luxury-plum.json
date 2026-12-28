@@ -1,0 +1,44 @@
+{
+  "id": "quiet-luxury-plum",
+  "name": "Quiet-Luxury Plum Editorial",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Estetika quiet-luxury majalah fashion dengan kanvas alabaster bersih, tipografi Didone serif plum gelap yang saling menimpa lembut, bingkai 1px bertitik, oval coretan tangan, 3 berlian, dan aksen bintang emas ✦.",
+  "register": "calm",
+  "intensity": "minimal",
+  "layoutArchitecture": "quiet-luxury",
+  "surfaceStyle": "paper-grain",
+  "colors": {
+    "canvasBg": "#E2E3DF",
+    "canvasPattern": "rgba(54, 25, 40, 0.05)",
+    "surface": "#ECECE9",
+    "surfaceBorder": "rgba(54, 25, 40, 0.18)",
+    "textPrimary": "#361928",
+    "textMuted": "#6B5560",
+    "accent": "#D4A843",
+    "accentSoft": "rgba(212, 168, 67, 0.22)",
+    "accentText": "#361928",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#F3D27A",
+    "captionStroke": "rgba(42, 18, 30, 0.88)"
+  },
+  "typography": {
+    "displayFont": "DM Sans",
+    "serifFont": "Playfair Display",
+    "captionScale": 0.96,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 14,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "calm",
+    "bgmDuckDb": -24,
+    "sfxGainDb": -13,
+    "silenceThresholdMs": 450,
+    "silenceDb": -38
+  },
+  "glossary": []
+}

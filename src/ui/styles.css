@@ -1292,6 +1292,17 @@ textarea {
   color: var(--accent-ink);
 }
 
+.nle-snap-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.9);
+  pointer-events: none;
+  z-index: 19;
+}
+
 .nle-playhead {
   position: absolute;
   top: 0;

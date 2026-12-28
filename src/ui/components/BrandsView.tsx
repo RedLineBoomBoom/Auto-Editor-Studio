@@ -343,6 +343,18 @@ export const BrandsView: React.FC<{
                 <option value="apple-keynote">
                   Apple Dark Keynote (Slide Gelap Minimalis 2 Warna + Checklist Biru iOS + Chat iMessage + Strip Preview A/B/C)
                 </option>
+                <option value="amber-noir">
+                  Amber Noir Light-Leak (Refraksi Cahaya Amber Vertikal + Grid Arsitektur 1px + Teks di Belakang Orang + Flash Cut)
+                </option>
+                <option value="quiet-luxury">
+                  Quiet-Luxury Plum Editorial (Kanvas Alabaster + Didone Serif Plum + Oval Coretan Tangan + Bintang Emas ✦ di Belakang Orang)
+                </option>
+                <option value="kinetic-lime">
+                  Kinetic Lime Collage (Script Putih Depan + Huruf Condensed Hijau Neon &amp; Blob di Belakang Orang + Cutaway Globe 3D)
+                </option>
+                <option value="royal-cobalt">
+                  Royal Cobalt Cream Editorial (Kanvas Krem Plester + Serif Biru Kobalt + Bintang Emas ✦ + Kartu Cutaway Krem Penuh)
+                </option>
               </select>
             </div>
 
@@ -2288,6 +2300,441 @@ export const BrandsView: React.FC<{
                     animasi halus &amp; bersih
                   </div>
                 </>
+              ) : draft.layoutArchitecture === "amber-noir" ? (
+                <>
+                  {/* AMBER NOIR LIGHT-LEAK & BLUEPRINT GRID (Text Behind Subject) */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background:
+                        previewMode === "metric"
+                          ? "#050507"
+                          : "radial-gradient(circle at 22% 38%, rgba(232,139,46,0.42) 0%, #09090d 65%)",
+                    }}
+                  />
+                  {/* Architectural 1px Blueprint Grid + Crosshairs */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      backgroundImage:
+                        "linear-gradient(to right, rgba(255,255,255,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.12) 1px, transparent 1px)",
+                      backgroundSize: "62px 90px",
+                      opacity: 0.45,
+                    }}
+                  />
+                  {/* Vertical Amber Glass Light-Leak Refraction Band */}
+                  {previewMode !== "metric" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        bottom: 0,
+                        right: previewMode === "full-card" ? 38 : 16,
+                        width: 68,
+                        background:
+                          "linear-gradient(180deg, rgba(232,139,46,0.58) 0%, rgba(217,119,36,0.22) 58%, transparent 100%)",
+                        mixBlendMode: "screen",
+                      }}
+                    />
+                  )}
+                  {/* LAYER 2 (BEHIND SPEAKER): Stacked Kinetic Opacity-Contrast Type */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: previewMode === "metric" ? 78 : 56,
+                      right: 14,
+                      left: 28,
+                      textAlign: "right",
+                      lineHeight: 0.88,
+                      zIndex: 1,
+                      animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                    }}
+                  >
+                    <div style={{ fontFamily: serifFontCss, fontStyle: "italic", fontSize: 12, color: "rgba(255,255,255,0.9)", marginBottom: 3 }}>
+                      {previewMode === "full-card"
+                        ? "if you've got no"
+                        : previewMode === "metric"
+                          ? "without"
+                          : "where"}
+                    </div>
+                    {(previewMode === "metric"
+                      ? ["ZERO", "ORGANIC", "REACH"]
+                      : previewMode === "full-card"
+                        ? ["ORGANIC", "GROWTH"]
+                        : ["DOES", "YOUR AD", "MONEY"]
+                    ).map((w, idx) => (
+                      <div
+                        key={w}
+                        style={{
+                          fontFamily: displayFontCss,
+                          fontWeight: 900,
+                          fontSize: previewMode === "metric" ? 22 : 21,
+                          letterSpacing: "-0.04em",
+                          color: idx === 0 ? "#FFFFFF" : "rgba(255,255,255,0.34)",
+                          textShadow: idx === 0 ? "0 4px 16px rgba(232,139,46,0.4)" : "none",
+                        }}
+                      >
+                        {w}
+                      </div>
+                    ))}
+                  </div>
+                  {/* LAYER 3 (FOREGROUND SPEAKER OVERLAPPING TEXT) */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 0,
+                      left: previewMode === "metric" ? -14 : 18,
+                      width: previewMode === "metric" ? 84 : 114,
+                      height: previewMode === "metric" ? 255 : 210,
+                      borderRadius: previewMode === "metric" ? "0 72px 0 0" : "58px 58px 0 0",
+                      background: "linear-gradient(180deg, #352820 0%, #121216 64%)",
+                      borderTop: "1px solid rgba(232,139,46,0.42)",
+                      boxShadow: "0 -6px 24px rgba(0,0,0,0.65)",
+                      zIndex: 2,
+                      display: "flex",
+                      alignItems: "flex-end",
+                      justifyContent: "center",
+                      paddingBottom: 16,
+                    }}
+                  >
+                    <span style={{ fontSize: 7.5, color: "rgba(255,255,255,0.5)", fontWeight: 700, letterSpacing: "0.08em" }}>
+                      SUBJECT LAYER
+                    </span>
+                  </div>
+                  {/* LAYER 4: Exposure Flash Accent */}
+                  {previewMode === "compare" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        background:
+                          "radial-gradient(circle at 50% 35%, rgba(255,253,247,0.72) 0%, rgba(255,253,247,0.12) 60%, transparent 100%)",
+                        zIndex: 3,
+                        pointerEvents: "none",
+                      }}
+                    />
+                  )}
+                </>
+              ) : draft.layoutArchitecture === "quiet-luxury" ||
+                draft.layoutArchitecture === "royal-cobalt" ? (
+                <>
+                  {/* QUIET-LUXURY PLUM & ROYAL COBALT CREAM (Editorial Serif + 1px Vector Motifs) */}
+                  {(() => {
+                    const isCobalt = draft.layoutArchitecture === "royal-cobalt";
+                    const bgCol = draft.colors.canvasBg;
+                    const inkCol = draft.colors.textPrimary;
+                    const goldCol = draft.colors.accent;
+                    return (
+                      <>
+                        <div
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            backgroundColor: bgCol,
+                            backgroundImage: isCobalt
+                              ? "radial-gradient(circle at 24% 80%, rgba(212,168,67,0.28) 0%, transparent 45%), radial-gradient(circle at 78% 78%, rgba(212,168,67,0.24) 0%, transparent 45%)"
+                              : "linear-gradient(90deg, rgba(0,0,0,0.035) 0px, rgba(0,0,0,0.035) 1.5px, transparent 1.5px, transparent 54px)",
+                          }}
+                        />
+                        {previewMode === "metric" ? (
+                          /* Full-Bleed Clean Wall / Textured Cream Cutaway Card (No Speaker) */
+                          <div
+                            style={{
+                              position: "absolute",
+                              inset: 0,
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              textAlign: "center",
+                              padding: 18,
+                              animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                            }}
+                          >
+                            <div style={{ fontFamily: displayFontCss, fontSize: 10.5, color: inkCol, opacity: 0.78, marginBottom: -4 }}>
+                              {isCobalt ? "Will clients" : "Do clients"}
+                            </div>
+                            <div style={{ fontFamily: serifFontCss, fontStyle: "normal", fontWeight: 700, fontSize: 28, lineHeight: 0.96, color: inkCol, letterSpacing: "-0.03em" }}>
+                              {isCobalt ? "crave" : "sense"}
+                              <span style={{ color: goldCol, fontSize: 15 }}>✦</span>
+                            </div>
+                            <div style={{ fontFamily: displayFontCss, fontSize: 9.5, color: inkCol, opacity: 0.72, marginTop: 4 }}>
+                              {isCobalt ? "the next one?" : "this?"}
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {/* LAYER 2 (BEHIND SPEAKER): Minimalist 1px Frame / Sketchy Oval / 3 Diamonds + Didone Serif */}
+                            <div
+                              style={{
+                                position: "absolute",
+                                top: 44,
+                                left: 16,
+                                right: 16,
+                                height: 118,
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                textAlign: "center",
+                                zIndex: 1,
+                                animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                              }}
+                            >
+                              {previewMode === "split-flow" && (
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    inset: "12px 10px",
+                                    border: `1px solid ${inkCol}44`,
+                                  }}
+                                />
+                              )}
+                              {previewMode === "full-card" && (
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    inset: "10px 6px",
+                                    borderRadius: "50% 48% 52% 48%",
+                                    border: `1.5px solid ${inkCol}48`,
+                                    transform: "rotate(-2deg)",
+                                  }}
+                                />
+                              )}
+                              {previewMode === "compare" && (
+                                <div style={{ display: "flex", gap: 10, marginBottom: 6, color: inkCol, fontSize: 9, opacity: 0.7 }}>
+                                  <span>◇</span><span>◇</span><span>◇</span>
+                                </div>
+                              )}
+                              <div
+                                style={{
+                                  fontFamily: isCobalt ? serifFontCss : displayFontCss,
+                                  fontStyle: isCobalt ? "italic" : "normal",
+                                  fontSize: 10.5,
+                                  color: inkCol,
+                                  opacity: 0.82,
+                                  marginBottom: -5,
+                                }}
+                              >
+                                {previewMode === "full-card"
+                                  ? isCobalt
+                                    ? "always"
+                                    : "pure"
+                                  : previewMode === "compare"
+                                    ? isCobalt
+                                      ? "Let beauty"
+                                      : "From reach to"
+                                    : isCobalt
+                                      ? "zero"
+                                      : "nothing"}
+                              </div>
+                              <div
+                                style={{
+                                  fontFamily: serifFontCss,
+                                  fontStyle: "normal",
+                                  fontWeight: 700,
+                                  fontSize: 25,
+                                  lineHeight: 0.96,
+                                  letterSpacing: "-0.03em",
+                                  color: inkCol,
+                                }}
+                              >
+                                {previewMode === "full-card"
+                                  ? isCobalt
+                                    ? "exquisite"
+                                    : "luxury"
+                                  : previewMode === "compare"
+                                    ? isCobalt
+                                      ? "earn"
+                                      : "revenue"
+                                    : isCobalt
+                                      ? "excuses"
+                                      : "generic"}
+                                <span style={{ color: goldCol, fontSize: 13 }}>✦</span>
+                              </div>
+                            </div>
+                            {/* LAYER 3 (FOREGROUND SPEAKER OVERLAPPING LOWER EDGE) */}
+                            <div
+                              style={{
+                                position: "absolute",
+                                bottom: 0,
+                                left: "50%",
+                                transform: "translateX(-50%)",
+                                width: 124,
+                                height: 215,
+                                borderRadius: "62px 62px 0 0",
+                                background: isCobalt
+                                  ? "linear-gradient(180deg, #d7bfa6 0%, #14328A 44%, #0b1c54 100%)"
+                                  : "linear-gradient(180deg, #b89584 0%, #3b1f2b 44%, #1f0e16 100%)",
+                                boxShadow: "0 -4px 20px rgba(0,0,0,0.18)",
+                                zIndex: 2,
+                                display: "flex",
+                                alignItems: "flex-end",
+                                justifyContent: "center",
+                                paddingBottom: 16,
+                              }}
+                            >
+                              <span style={{ fontSize: 7.5, color: "rgba(255,255,255,0.65)", fontWeight: 700, letterSpacing: "0.08em" }}>
+                                SUBJECT LAYER
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </>
+                    );
+                  })()}
+                </>
+              ) : draft.layoutArchitecture === "kinetic-lime" ? (
+                <>
+                  {/* KINETIC LIME COLLAGE (Script Front + Giant Condensed Lime BEHIND Subject + 3D Globe Cutaway) */}
+                  {previewMode === "full-card" ? (
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        backgroundColor: "#F5F5F2",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                      }}
+                    >
+                      <div style={{ fontSize: 8.5, fontWeight: 700, color: "#111827", letterSpacing: "0.06em", marginBottom: 4 }}>
+                        across the
+                      </div>
+                      <div
+                        style={{
+                          width: 108,
+                          height: 108,
+                          borderRadius: 999,
+                          background: "radial-gradient(circle at 35% 30%, #60A5FA 0%, #1D4ED8 52%, #0F172A 100%)",
+                          boxShadow: "0 14px 28px rgba(15,23,42,0.24)",
+                        }}
+                      />
+                      <div
+                        style={{
+                          fontFamily: displayFontCss,
+                          fontWeight: 900,
+                          fontSize: 30,
+                          letterSpacing: "-0.04em",
+                          color: "#111827",
+                          marginTop: -14,
+                        }}
+                      >
+                        WORLD
+                      </div>
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: -10,
+                          bottom: 58,
+                          width: 60,
+                          height: 28,
+                          borderRadius: 999,
+                          backgroundColor: draft.colors.accent,
+                          transform: "rotate(-26deg)",
+                          boxShadow: "0 8px 18px rgba(132,204,22,0.4)",
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          background:
+                            previewMode === "metric"
+                              ? "#F2F3F0"
+                              : "linear-gradient(180deg, #1b1714 0%, #0e0d0c 100%)",
+                        }}
+                      />
+                      {/* Floating Organic Neon-Lime Blob BEHIND speaker */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          right: -12,
+                          top: 100,
+                          width: 82,
+                          height: 82,
+                          borderRadius: "46% 54% 58% 42%",
+                          backgroundColor: draft.colors.accent,
+                          zIndex: 1,
+                        }}
+                      />
+                      {/* LAYER 2 (BEHIND SPEAKER): Giant Tall Condensed Neon-Lime Word */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: 6,
+                          right: 6,
+                          top: 126,
+                          textAlign: "center",
+                          fontFamily: displayFontCss,
+                          fontWeight: 900,
+                          fontSize: 42,
+                          letterSpacing: "-0.05em",
+                          color: previewMode === "metric" ? "#FFFFFF" : draft.colors.accent,
+                          textShadow: "0 8px 24px rgba(0,0,0,0.45)",
+                          zIndex: 1,
+                          animation: `previewCardIn ${reg.durMs}ms ${reg.curve} both`,
+                        }}
+                      >
+                        {previewMode === "metric" ? "MEN" : "WOMAN"}
+                      </div>
+                      {/* LAYER 3 (FOREGROUND SPEAKER OVERLAPPING GIANT LIME TEXT) */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          bottom: 0,
+                          left: previewMode === "metric" ? 12 : "50%",
+                          transform: previewMode === "metric" ? undefined : "translateX(-50%)",
+                          width: 98,
+                          height: 245,
+                          borderRadius: "48px 48px 0 0",
+                          background:
+                            previewMode === "metric"
+                              ? "linear-gradient(180deg, #9a6c52 0%, #e5e5e0 44%)"
+                              : "linear-gradient(180deg, #9a6c52 0%, #151518 46%)",
+                          boxShadow: "0 -4px 20px rgba(0,0,0,0.4)",
+                          zIndex: 2,
+                          display: "flex",
+                          alignItems: "flex-end",
+                          justifyContent: "center",
+                          paddingBottom: 16,
+                        }}
+                      >
+                        <span style={{ fontSize: 7.5, color: previewMode === "metric" ? "#111827" : "rgba(255,255,255,0.6)", fontWeight: 700 }}>
+                          SUBJECT LAYER
+                        </span>
+                      </div>
+                      {/* LAYER 4 (IN FRONT OF SPEAKER): Crisp White Handwritten Script */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: 10,
+                          right: 10,
+                          top: 120,
+                          textAlign: "center",
+                          fontFamily: serifFontCss,
+                          fontStyle: "italic",
+                          fontWeight: 700,
+                          fontSize: 13.5,
+                          color: "#FFFFFF",
+                          textShadow: "0 2px 10px rgba(0,0,0,0.9)",
+                          zIndex: 3,
+                        }}
+                      >
+                        {previewMode === "metric"
+                          ? "We're still not treated like"
+                          : "Honestly, being a"}
+                      </div>
+                    </>
+                  )}
+                </>
               ) : draft.layoutArchitecture === "motion-canvas" ? (
                 <>
                   {/* Mode 1: Tall 3-Column Vertical Board (Full-Screen Cutaway) */}
@@ -3239,12 +3686,40 @@ export const BrandsView: React.FC<{
                               ["metric", "3 Opsi A/B/C"],
                               ["compare", "Do / Don't"],
                             ] as const)
-                          : ([
-                              ["split-flow", "Split Flow"],
-                              ["full-card", "Full + Card"],
-                              ["metric", "Metric"],
-                              ["compare", "Compare"],
-                            ] as const)
+                          : draft.layoutArchitecture === "amber-noir"
+                            ? ([
+                                ["split-flow", "Light-Leak"],
+                                ["full-card", "Blueprint"],
+                                ["metric", "Side Profile"],
+                                ["compare", "White Flash"],
+                              ] as const)
+                            : draft.layoutArchitecture === "quiet-luxury"
+                              ? ([
+                                  ["split-flow", "Anchor Box"],
+                                  ["full-card", "Sketchy Oval"],
+                                  ["metric", "Wall Cutaway"],
+                                  ["compare", "3 Diamonds"],
+                                ] as const)
+                              : draft.layoutArchitecture === "kinetic-lime"
+                                ? ([
+                                    ["split-flow", "Text Behind"],
+                                    ["full-card", "3D Globe"],
+                                    ["metric", "Lime Blob"],
+                                    ["compare", "Script × Lime"],
+                                  ] as const)
+                                : draft.layoutArchitecture === "royal-cobalt"
+                                  ? ([
+                                      ["split-flow", "Royal Box"],
+                                      ["full-card", "Sketchy Oval"],
+                                      ["metric", "Cream Card"],
+                                      ["compare", "3 Diamonds"],
+                                    ] as const)
+                                  : ([
+                                      ["split-flow", "Split Flow"],
+                                      ["full-card", "Full + Card"],
+                                      ["metric", "Metric"],
+                                      ["compare", "Compare"],
+                                    ] as const)
               ).map(([id, label]) => (
                 <button
                   key={id}

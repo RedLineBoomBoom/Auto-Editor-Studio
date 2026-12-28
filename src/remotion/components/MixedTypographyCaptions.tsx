@@ -17,6 +17,7 @@ import type {
  */
 export const MixedTypographyCaptions: React.FC<{
   captions: CaptionChunk[];
+  captionOffsetX?: number;
   captionOffsetY?: number;
   splitMorph: number;
   sourceAspect?: "9:16" | "16:9" | "other";
@@ -27,6 +28,7 @@ export const MixedTypographyCaptions: React.FC<{
   variation: VariationProfile;
 }> = ({
   captions,
+  captionOffsetX = 0,
   captionOffsetY = 0,
   splitMorph,
   sourceAspect,
@@ -325,7 +327,7 @@ export const MixedTypographyCaptions: React.FC<{
         pointerEvents: "none",
         zIndex: 30,
         opacity: exitOpacity,
-        transform: `translate3d(0, ${(chunkLift + exitDropY + captionOffsetY).toFixed(1)}px, 0) scale(${exitScale.toFixed(4)})`,
+        transform: `translate3d(${captionOffsetX.toFixed(1)}px, ${(chunkLift + exitDropY + captionOffsetY).toFixed(1)}px, 0) scale(${exitScale.toFixed(4)})`,
       }}
     >
       {useTwoTier && (

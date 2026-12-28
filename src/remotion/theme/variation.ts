@@ -15,7 +15,22 @@ export type ResolvedEditingStyle =
   | "data-cards"
   | "lime-kinetic"
   | "saas-studio"
-  | "apple-keynote";
+  | "apple-keynote"
+  | "amber-noir"
+  | "quiet-luxury"
+  | "kinetic-lime"
+  | "royal-cobalt";
+
+export const DEPTH_EDITORIAL_STYLES: ReadonlySet<ResolvedEditingStyle> = new Set([
+  "amber-noir",
+  "quiet-luxury",
+  "kinetic-lime",
+  "royal-cobalt",
+]);
+
+export function isDepthEditorialStyle(style: ResolvedEditingStyle): boolean {
+  return DEPTH_EDITORIAL_STYLES.has(style);
+}
 
 export type CaptionAccentOverride =
   | "brand-default"
@@ -92,6 +107,10 @@ export const ALL_EDITING_STYLES: readonly ResolvedEditingStyle[] = [
   "lime-kinetic",
   "saas-studio",
   "apple-keynote",
+  "amber-noir",
+  "quiet-luxury",
+  "kinetic-lime",
+  "royal-cobalt",
 ];
 
 /**

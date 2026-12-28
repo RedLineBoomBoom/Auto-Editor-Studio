@@ -141,6 +141,7 @@ export const InlineVideoTimeline: React.FC<{
   const [manualSceneLanes, setManualSceneLanes] = useState(1);
   const [manualGraphicLanes, setManualGraphicLanes] = useState(1);
   const [pinnedGraphicLanes, setPinnedGraphicLanes] = useState<Record<string, number>>({});
+  const [snapGuideSec, setSnapGuideSec] = useState<number | null>(null);
 
   // Synced manual master inputs
   const [masterStartText, setMasterStartText] = useState(
@@ -152,6 +153,14 @@ export const InlineVideoTimeline: React.FC<{
 
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const lastPointerXRef = useRef<number | null>(null);
+  const lastAutoSeekMsRef = useRef<number>(0);
+  const trimStateRef = useRef({
+    wingCapSec: 25,
+    trimStart: 0,
+    trimEnd: dur,
+  });
+  trimStateRef.current = { wingCapSec, trimStart, trimEnd };
   const [dragInfo, setDragInfo] = useState<string | null>(null);
 
   useEffect(() => {
@@ -202,11 +211,111 @@ export const InlineVideoTimeline: React.FC<{
   const trimDur = Math.max(0, trimEnd - trimStart);
   const trimDelta = trimDur - dur;
 
+  // Silky 60fps proportional-speed Auto-Expand when holding trim handle near left/right edge:
+  // Gentle precision speed (~2.5–5s/s) right at the border so you can stop on the exact second,
+  // smoothly accelerating only if pushed further past the edge!
+  useEffect(() => {
+    if (!canExtendMaster) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const drag = dragRef.current;
+      const rect = trackRef.current?.getBoundingClientRect();
+      const px = lastPointerXRef.current;
+
+      if (drag && rect && px != null) {
+        const edgeZone = 44;
+        const { wingCapSec: curCap, trimStart: curStart, trimEnd: curEnd } =
+          trimStateRef.current;
+
+        const rightDepth = px - (rect.right - edgeZone);
+        const leftDepth = rect.left + edgeZone - px;
+
+        const calcRate = (depthPx: number) => {
+          const p = Math.max(0.05, Math.min(1.6, depthPx / edgeZone));
+          return 2.4 + 14.0 * p * p; // ~2.5s/s at gentle touch -> ~16s/s at border -> ~38s/s pushed far out
+        };
+
+        const throttledSeek = (t: number) => {
+          if (now - lastAutoSeekMsRef.current >= 110) {
+            lastAutoSeekMsRef.current = now;
+            onSeek(t);
+          }
+        };
+
+        if (drag.kind === "trim-end" && rightDepth > 0 && curEnd < dur + maxExtendAfter) {
+          const delta = calcRate(rightDepth) * dt;
+          const nextEnd = Number(Math.min(dur + maxExtendAfter, curEnd + delta).toFixed(2));
+          const neededCap = Math.min(maxExtendAfter, Math.max(curCap, nextEnd - dur + 3.5));
+          trimStateRef.current.trimEnd = nextEnd;
+          trimStateRef.current.wingCapSec = neededCap;
+          if (neededCap > curCap + 0.02) setWingCapSec(neededCap);
+          setTrimEnd(nextEnd);
+          throttledSeek(nextEnd);
+          setDragInfo(
+            `Akhir +${(nextEnd - dur).toFixed(1)}s • Durasi ${fmtTime(nextEnd - curStart)}`
+          );
+        } else if (drag.kind === "trim-start" && leftDepth > 0 && curStart > -maxExtendBefore) {
+          const delta = calcRate(leftDepth) * dt;
+          const nextStart = Number(Math.max(-maxExtendBefore, curStart - delta).toFixed(2));
+          const neededCap = Math.min(maxExtendBefore, Math.max(curCap, Math.abs(nextStart) + 3.5));
+          trimStateRef.current.trimStart = nextStart;
+          trimStateRef.current.wingCapSec = neededCap;
+          if (neededCap > curCap + 0.02) setWingCapSec(neededCap);
+          setTrimStart(nextStart);
+          throttledSeek(nextStart);
+          setDragInfo(
+            `Awal +${Math.abs(nextStart).toFixed(1)}s • Durasi ${fmtTime(curEnd - nextStart)}`
+          );
+        } else if (drag.kind === "trim-move") {
+          const span = curEnd - curStart;
+          if (rightDepth > 0 && curEnd < dur + maxExtendAfter) {
+            const delta = calcRate(rightDepth) * dt;
+            const nextEnd = Number(Math.min(dur + maxExtendAfter, curEnd + delta).toFixed(2));
+            const nextStart = Number((nextEnd - span).toFixed(2));
+            const neededCap = Math.min(maxExtendAfter, Math.max(curCap, nextEnd - dur + 3.5));
+            trimStateRef.current.trimStart = nextStart;
+            trimStateRef.current.trimEnd = nextEnd;
+            trimStateRef.current.wingCapSec = neededCap;
+            if (neededCap > curCap + 0.02) setWingCapSec(neededCap);
+            setTrimStart(nextStart);
+            setTrimEnd(nextEnd);
+            throttledSeek(nextEnd);
+            setDragInfo(`Geser kanan • Durasi ${fmtTime(span)}`);
+          } else if (leftDepth > 0 && curStart > -maxExtendBefore) {
+            const delta = calcRate(leftDepth) * dt;
+            const nextStart = Number(Math.max(-maxExtendBefore, curStart - delta).toFixed(2));
+            const nextEnd = Number((nextStart + span).toFixed(2));
+            const neededCap = Math.min(maxExtendBefore, Math.max(curCap, Math.abs(nextStart) + 3.5));
+            trimStateRef.current.trimStart = nextStart;
+            trimStateRef.current.trimEnd = nextEnd;
+            trimStateRef.current.wingCapSec = neededCap;
+            if (neededCap > curCap + 0.02) setWingCapSec(neededCap);
+            setTrimStart(nextStart);
+            setTrimEnd(nextEnd);
+            throttledSeek(nextStart);
+            setDragInfo(`Geser kiri • Durasi ${fmtTime(span)}`);
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [canExtendMaster, maxExtendBefore, maxExtendAfter, dur, onSeek]);
+
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = dragRef.current;
       const rect = trackRef.current?.getBoundingClientRect();
       if (!drag || !rect || rect.width <= 0) return;
+      lastPointerXRef.current = e.clientX;
 
       if (drag.kind === "scrub") {
         const minScrub = canExtendMaster ? -leftWingSec : 0;
@@ -218,12 +327,18 @@ export const InlineVideoTimeline: React.FC<{
       }
 
       const dxSec = ((e.clientX - drag.startX) / rect.width) * totalSpan;
+      const edgeZone = 44;
 
       if (drag.kind === "trim-start") {
+        // When inside the edge auto-expand zone, let the 60fps RAF loop glide smoothly without jumping!
+        if (canExtendMaster && e.clientX <= rect.left + edgeZone && trimStateRef.current.trimStart > -maxExtendBefore) {
+          return;
+        }
+        const pointerSec = clientXToRelSec(e.clientX);
         const minAllowed = -leftWingSec;
-        const maxAllowed = drag.origEnd - 1.5;
+        const maxAllowed = trimEnd - 1.5;
         const next = Number(
-          Math.max(minAllowed, Math.min(maxAllowed, drag.origStart + dxSec)).toFixed(2)
+          Math.max(minAllowed, Math.min(maxAllowed, pointerSec)).toFixed(2)
         );
         setTrimStart(next);
         onSeek(next);
@@ -233,12 +348,16 @@ export const InlineVideoTimeline: React.FC<{
             : next > 0.05
               ? `-${next.toFixed(1)}s awal`
               : "0.0s";
-        setDragInfo(`Awal ${diffLabel} • Durasi ${fmtTime(drag.origEnd - next)}`);
+        setDragInfo(`Awal ${diffLabel} • Durasi ${fmtTime(trimEnd - next)}`);
       } else if (drag.kind === "trim-end") {
-        const minAllowed = drag.origStart + 1.5;
+        if (canExtendMaster && e.clientX >= rect.right - edgeZone && trimStateRef.current.trimEnd < dur + maxExtendAfter) {
+          return;
+        }
+        const pointerSec = clientXToRelSec(e.clientX);
+        const minAllowed = trimStart + 1.5;
         const maxAllowed = dur + rightWingSec;
         const next = Number(
-          Math.max(minAllowed, Math.min(maxAllowed, drag.origEnd + dxSec)).toFixed(2)
+          Math.max(minAllowed, Math.min(maxAllowed, pointerSec)).toFixed(2)
         );
         setTrimEnd(next);
         onSeek(next);
@@ -249,7 +368,7 @@ export const InlineVideoTimeline: React.FC<{
             : extra < -0.05
               ? `${extra.toFixed(1)}s akhir`
               : "0.0s";
-        setDragInfo(`Akhir ${diffLabel} • Durasi ${fmtTime(next - drag.origStart)}`);
+        setDragInfo(`Akhir ${diffLabel} • Durasi ${fmtTime(next - trimStart)}`);
       } else if (drag.kind === "trim-move") {
         const span = drag.origEnd - drag.origStart;
         const minStart = -leftWingSec;
@@ -269,11 +388,45 @@ export const InlineVideoTimeline: React.FC<{
         let nextS = drag.origStart;
         let nextE = drag.origEnd;
         const span = drag.origEnd - drag.origStart;
+        const useSnap = !e.altKey;
+        const snapTolSec = Math.max(0.15, (totalSpan * 10) / Math.max(200, rect.width));
+        const targets: number[] = [0, dur, currentTimeSec];
+        for (const s of timeline.scenes) targets.push(s.startSec, s.endSec);
+        for (const c of timeline.captions) targets.push(c.startSec, c.endSec);
+        for (const g of timeline.graphics) {
+          if (g.id !== drag.id) targets.push(g.startSec, g.endSec);
+        }
+        const snapVal = (v: number): number | null => {
+          if (!useSnap) return null;
+          let best: number | null = null;
+          let bestD = snapTolSec;
+          for (const t of targets) {
+            const d = Math.abs(v - t);
+            if (d <= bestD) {
+              bestD = d;
+              best = t;
+            }
+          }
+          return best;
+        };
+        let snappedAt: number | null = null;
+
         if (drag.mode === "move") {
           nextS = Number(
             Math.max(0, Math.min(dur - span, drag.origStart + dxSec)).toFixed(2)
           );
           nextE = Number((nextS + span).toFixed(2));
+          const sSnap = snapVal(nextS);
+          const eSnap = snapVal(nextE);
+          if (sSnap != null && (eSnap == null || Math.abs(nextS - sSnap) <= Math.abs(nextE - eSnap))) {
+            nextS = Number(Math.max(0, Math.min(dur - span, sSnap)).toFixed(2));
+            nextE = Number((nextS + span).toFixed(2));
+            snappedAt = nextS;
+          } else if (eSnap != null) {
+            nextE = Number(Math.max(span, Math.min(dur, eSnap)).toFixed(2));
+            nextS = Number((nextE - span).toFixed(2));
+            snappedAt = nextE;
+          }
           const laneShift = Math.round((e.clientY - drag.startY) / 28);
           if (laneShift !== 0) {
             const targetLane = Math.max(
@@ -288,12 +441,23 @@ export const InlineVideoTimeline: React.FC<{
           nextS = Number(
             Math.max(0, Math.min(drag.origEnd - 0.6, drag.origStart + dxSec)).toFixed(2)
           );
+          const sSnap = snapVal(nextS);
+          if (sSnap != null && sSnap >= 0 && sSnap <= drag.origEnd - 0.6) {
+            nextS = Number(sSnap.toFixed(2));
+            snappedAt = nextS;
+          }
         } else {
           nextE = Number(
             Math.min(dur, Math.max(drag.origStart + 0.6, drag.origEnd + dxSec)).toFixed(2)
           );
+          const eSnap = snapVal(nextE);
+          if (eSnap != null && eSnap >= drag.origStart + 0.6 && eSnap <= dur) {
+            nextE = Number(eSnap.toFixed(2));
+            snappedAt = nextE;
+          }
         }
-        setDragInfo(`Grafis: ${fmtTime(nextS)} – ${fmtTime(nextE)}`);
+        setSnapGuideSec(snappedAt);
+        setDragInfo(`Grafis: ${fmtTime(nextS)} – ${fmtTime(nextE)}${snappedAt != null ? " • SNAP" : ""}`);
         onUpdateGraphics(
           timeline.graphics.map((g) =>
             g.id === drag.id ? { ...g, startSec: nextS, endSec: nextE } : g
@@ -304,8 +468,16 @@ export const InlineVideoTimeline: React.FC<{
 
     const onUp = () => {
       if (dragRef.current) {
+        // Snap final preview video frame accurately to the exact stopped handle position!
+        if (dragRef.current.kind === "trim-end") {
+          onSeek(trimStateRef.current.trimEnd);
+        } else if (dragRef.current.kind === "trim-start") {
+          onSeek(trimStateRef.current.trimStart);
+        }
         dragRef.current = null;
+        lastPointerXRef.current = null;
         setDragInfo(null);
+        setSnapGuideSec(null);
       }
     };
 
@@ -321,7 +493,16 @@ export const InlineVideoTimeline: React.FC<{
     rightWingSec,
     totalSpan,
     timeline.graphics,
+    timeline.scenes,
+    timeline.captions,
+    currentTimeSec,
     manualGraphicLanes,
+    canExtendMaster,
+    wingCapSec,
+    maxExtendBefore,
+    maxExtendAfter,
+    trimStart,
+    trimEnd,
     onSeek,
     onUpdateGraphics,
   ]);
@@ -1010,7 +1191,8 @@ export const InlineVideoTimeline: React.FC<{
                     startX: e.clientX,
                     startY: e.clientY,
                   };
-                  onSeek(g.startSec);
+                  const durG = Math.max(0.1, g.endSec - g.startSec);
+                  onSeek(Math.min(g.endSec - 0.05, g.startSec + Math.min(0.45, durG * 0.35)));
                 }}
                 title={`Geser grafis "${graphicLabel(g)}" (${fmtTime(g.startSec)} – ${fmtTime(g.endSec)})`}
                 style={{
@@ -1127,6 +1309,23 @@ export const InlineVideoTimeline: React.FC<{
             )}
           </div>
         </div>
+
+        {/* MAGNETIC SNAP ALIGNMENT GUIDE LINE */}
+        {snapGuideSec != null && (
+          <div
+            style={{
+              position: "absolute",
+              left: `${secToPct(snapGuideSec)}%`,
+              top: 0,
+              bottom: 0,
+              width: 1.5,
+              background: "#38bdf8",
+              boxShadow: "0 0 8px rgba(56, 189, 248, 0.85)",
+              pointerEvents: "none",
+              zIndex: 11,
+            }}
+          />
+        )}
 
         {/* LIVE PLAYHEAD LINE */}
         <div

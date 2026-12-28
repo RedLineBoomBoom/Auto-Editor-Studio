@@ -2,6 +2,8 @@ import React from "react";
 import {
   AbsoluteFill,
   OffthreadVideo,
+  Sequence,
+  getRemotionEnvironment,
   interpolate,
   useCurrentFrame,
   useVideoConfig,
@@ -13,10 +15,15 @@ import type {
   TimelineEDL,
 } from "../../schema/timeline.js";
 import { CURVES, SAFE_ZONE, getRegisterMotion } from "../theme/motion.js";
-import type {
-  ResolvedEditingStyle,
-  VariationProfile,
+import {
+  isDepthEditorialStyle,
+  type ResolvedEditingStyle,
+  type VariationProfile,
 } from "../theme/variation.js";
+import {
+  BehindSubjectLayer,
+  DepthForegroundAccentLayer,
+} from "./BehindSubjectDepthLayer.js";
 import { CanvasBackdrop } from "./CanvasBackdrop.js";
 
 /**
@@ -137,19 +144,24 @@ export const VideoStage: React.FC<{
   activeSceneIndex: number;
   splitMorph: number;
   displayFamily: string;
+  serifFamily: string;
   effectiveStyle: ResolvedEditingStyle;
   variation: VariationProfile;
+  usePrimaryVideoAudio?: boolean;
 }> = ({
   timeline,
   brand,
   activeSceneIndex,
   splitMorph,
   displayFamily,
+  serifFamily,
   effectiveStyle,
   variation,
+  usePrimaryVideoAudio = false,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width: compW, height: compH } = useVideoConfig();
+  const isRendering = getRemotionEnvironment().isRendering;
   const isLandscape = compW > compH;
   const isCompactRatio = compH < 1500 && !isLandscape;
   const motion = getRegisterMotion(brand.register);
@@ -508,11 +520,15 @@ export const VideoStage: React.FC<{
       )}
 
       {/* Primary Talking-Head Video Layer:
-          - 1 person (or graphic split active): continuously morphed full-frame <-> graphic stage
-          - 2-3 speakers detected in 16:9 shot during full-frame monologue (splitMorph < 0.25):
-            AUTOMATIC MULTI-SPEAKER SPLIT SCREEN filling 100% of the vertical frame (ZERO empty space!) */}
-      {!isBroll && !hasFullMathActive && (() => {
+          - Keeps the primary <OffthreadVideo> PERSISTENTLY MOUNTED in Live Preview (NEVER unmounted across
+            splitMorph / B-roll / multi-speaker transitions!) so the browser HTML5 decoder stays 100%
+            frame-locked with the timeline playhead and audio!
+          - In multi-speaker split (2-3 foreground speakers on 16:9 during full-frame monologue), Panel 0
+            IS the persistent primary video while secondary panel(s) stay pre-synced underneath. */}
+      {(() => {
+        const hideTalkingHead = isBroll || hasFullMathActive;
         const multiSpeakers =
+          !hideTalkingHead &&
           !isLandscape &&
           timeline.source.sourceAspect === "16:9" &&
           splitMorph < 0.25 &&
@@ -520,58 +536,298 @@ export const VideoStage: React.FC<{
           activeShot.speakers.length >= 2
             ? activeShot.speakers.slice(0, 3)
             : null;
+        const isMultiActive = Boolean(multiSpeakers && multiSpeakers.length >= 2);
+        const panelCount = isMultiActive ? multiSpeakers!.length : 1;
+        const panelH = Math.ceil(compH / panelCount);
+        const multiOpacity = isMultiActive
+          ? Math.max(0, Math.min(1, 1 - splitMorph * 4))
+          : 0;
 
-        if (multiSpeakers && multiSpeakers.length >= 2) {
-          const panelCount = multiSpeakers.length;
-          const panelH = Math.ceil(compH / panelCount);
-          const panelOpacity = Math.max(0, Math.min(1, 1 - splitMorph * 4));
-          return (
-            <AbsoluteFill style={{ opacity: panelOpacity, overflow: "hidden" }}>
-              {multiSpeakers.map((sp, spIdx) => {
-                const spPosX = computeDeadCenterObjectPosX(
-                  sp.focusX,
-                  "16:9",
-                  compW,
-                  panelH
-                );
-                const spPosY = Math.round(
-                  Math.max(0.16, Math.min(0.62, sp.focusY)) * 100
-                );
-                const spScale = Number((scale * 1.16).toFixed(4));
-                return (
+        // Determine max speakers in clip so preview can keep secondary decoder pre-synced without remounting
+        const maxSpeakersInClip =
+          !isLandscape && timeline.source.sourceAspect === "16:9"
+            ? Math.min(
+                3,
+                (timeline.cameraShots ?? []).reduce(
+                  (mx, sh) => Math.max(mx, sh.speakers?.length ?? 1),
+                  1
+                )
+              )
+            : 1;
+
+        // Primary video (Panel 0 when multi-speaker split is active, or morphed single box otherwise)
+        const primaryVisible = !hideTalkingHead;
+        const mountPrimary = !isRendering || primaryVisible;
+
+        const p0PosX = isMultiActive
+          ? computeDeadCenterObjectPosX(multiSpeakers![0].focusX, "16:9", compW, panelH)
+          : objPosX;
+        const p0PosY = isMultiActive
+          ? Math.round(Math.max(0.16, Math.min(0.62, multiSpeakers![0].focusY)) * 100)
+          : objPosY;
+        const p0Scale = isMultiActive ? Number((scale * 1.16).toFixed(4)) : Number(scale.toFixed(4));
+
+        const primaryStyle: React.CSSProperties = isMultiActive
+          ? {
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: compW,
+              height: panelH,
+              borderRadius: 0,
+              overflow: "hidden",
+              zIndex: 1,
+              opacity: multiOpacity,
+              border: "none",
+              boxShadow: "none",
+            }
+          : {
+              position: "absolute",
+              left: boxLeft,
+              top: boxTop,
+              width: boxWidth,
+              height: boxHeight,
+              borderRadius: isDomeStyle ? undefined : boxRadius,
+              borderTopLeftRadius: isDomeStyle ? boxRadius : undefined,
+              borderTopRightRadius: isDomeStyle ? boxRadius : undefined,
+              overflow: "hidden",
+              zIndex: isMotionCanvas && splitMorph > 0.4 ? 12 : 1,
+              transform:
+                Math.abs(polaroidRotateDeg) > 0.05
+                  ? `rotate(${polaroidRotateDeg.toFixed(2)}deg)`
+                  : undefined,
+              visibility: primaryVisible ? "visible" : "hidden",
+              opacity: primaryVisible ? 1 : 0,
+              pointerEvents: primaryVisible ? "auto" : "none",
+              border: isDarkSpotlight
+                ? "none"
+                : splitMorph > 0.05
+                  ? isMotionCanvas
+                    ? `4px solid ${brand.colors.accent}`
+                    : isLimeKinetic
+                      ? `3px solid ${brand.colors.accent}`
+                      : isSaasStudio
+                        ? "2px solid rgba(17, 24, 39, 0.1)"
+                        : isDomeStyle
+                          ? `5px solid ${brand.colors.accent}`
+                          : isPaperCollage
+                            ? "14px solid #FAF9F6"
+                            : isSketchBoard
+                              ? `3px solid ${brand.colors.textPrimary}`
+                              : `1.5px solid ${brand.colors.surfaceBorder}`
+                  : "none",
+              boxShadow: isDarkSpotlight
+                ? "none"
+                : splitMorph > 0.05 && brand.frameStyle.talkingHeadShadow
+                  ? isSketchBoard
+                    ? `${variation.sketchShadowSign * 10}px 10px 0px ${brand.colors.textPrimary}`
+                    : isLimeKinetic
+                      ? `0 22px 54px rgba(0, 0, 0, 0.5), 0 0 28px ${brand.colors.accentSoft}`
+                      : isSaasStudio
+                        ? "0 18px 42px rgba(15, 23, 42, 0.14)"
+                        : isPaperCollage
+                          ? "0 26px 56px rgba(0, 0, 0, 0.32)"
+                          : `0 20px 48px rgba(0, 0, 0, ${(0.28 * splitMorph).toFixed(3)})`
+                  : "none",
+            };
+
+        const secondaryIndices = isRendering
+          ? isMultiActive
+            ? Array.from({ length: panelCount - 1 }, (_, k) => k + 1)
+            : []
+          : maxSpeakersInClip >= 2
+            ? Array.from({ length: maxSpeakersInClip - 1 }, (_, k) => k + 1)
+            : [];
+
+        const isDepthStyle = isDepthEditorialStyle(effectiveStyle);
+        const hasSubjectMask = Boolean(
+          timeline.source.subjectForegroundUrl && !isMultiActive
+        );
+
+        return (
+          <>
+            {mountPrimary && timeline.source.talkingHeadUrl && (
+              <div key="primary-talking-head" style={primaryStyle}>
+                {/* LAYER 1: Full Talking-Head Background Video */}
+                <OffthreadVideo
+                  src={timeline.source.talkingHeadUrl}
+                  muted={!usePrimaryVideoAudio}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    objectPosition: `${p0PosX}% ${p0PosY}%`,
+                    transform: `scale(${p0Scale})`,
+                    transformOrigin: `${p0PosX}% ${p0PosY}%`,
+                    position: "relative",
+                    zIndex: 1,
+                  }}
+                />
+
+                {/* LAYER 2 (BEHIND SPEAKER): Depth Editorial Typography, Light-Leaks, Oval, & Neon Blobs */}
+                {isDepthStyle && !isMultiActive && (
                   <div
-                    key={`sp-panel-${spIdx}`}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      zIndex: 2,
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <BehindSubjectLayer
+                      effectiveStyle={effectiveStyle}
+                      graphics={timeline.graphics}
+                      captions={timeline.captions}
+                      brand={brand}
+                      displayFamily={displayFamily}
+                      serifFamily={serifFamily}
+                      variation={variation}
+                      hasSubjectMask={hasSubjectMask}
+                    />
+                  </div>
+                )}
+
+                {/* LAYER 3 (FOREGROUND PERSON CUTOUT): Pixel-locked VP9 Alpha Person Matte Over Layer 2! */}
+                {hasSubjectMask && timeline.source.subjectForegroundUrl && (
+                  <OffthreadVideo
+                    src={timeline.source.subjectForegroundUrl}
+                    transparent
+                    muted
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      objectPosition: `${p0PosX}% ${p0PosY}%`,
+                      transform: `scale(${p0Scale})`,
+                      transformOrigin: `${p0PosX}% ${p0PosY}%`,
+                      zIndex: 3,
+                      pointerEvents: "none",
+                    }}
+                  />
+                )}
+
+                {/* LAYER 4 (IN FRONT OF PERSON): Handwritten Script, White Exposure Flash, & Cutaway Cards */}
+                {isDepthStyle && !isMultiActive && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      zIndex: 4,
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <DepthForegroundAccentLayer
+                      effectiveStyle={effectiveStyle}
+                      graphics={timeline.graphics}
+                      captions={timeline.captions}
+                      activeScene={activeScene}
+                      activeSceneIndex={activeSceneIndex}
+                      displayFamily={displayFamily}
+                      serifFamily={serifFamily}
+                    />
+                  </div>
+                )}
+
+                {/* Seamless top-feathered noir mask in Dark Spotlight mode (fades out cleanly during full-frame monologue!) */}
+                {!isMultiActive && isDarkSpotlight && splitMorph > 0.01 && (
+                  <>
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: 300,
+                        opacity: splitMorph,
+                        zIndex: 5,
+                        background:
+                          "linear-gradient(180deg, #050608 0%, rgba(5,6,8,0.82) 32%, rgba(5,6,8,0) 100%)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        opacity: splitMorph,
+                        zIndex: 5,
+                        background:
+                          "radial-gradient(ellipse 72% 85% at 50% 55%, rgba(0,0,0,0) 46%, rgba(5,6,8,0.82) 100%)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                  </>
+                )}
+
+                {/* Smooth bottom contrast scrim keeps captions crisp during single-box full-frame monologue */}
+                {!isMultiActive && splitMorph < 0.98 && (
+                  <div
                     style={{
                       position: "absolute",
                       left: 0,
                       right: 0,
-                      top: spIdx * panelH,
-                      height: panelH,
-                      overflow: "hidden",
-                      borderTop:
-                        spIdx > 0
-                          ? `3px solid ${brand.colors.accent}`
-                          : "none",
-                      boxShadow:
-                        spIdx > 0 ? "0 -6px 18px rgba(0,0,0,0.45)" : "none",
+                      bottom: 0,
+                      height: 720,
+                      opacity: 1 - splitMorph,
+                      zIndex: 5,
+                      background:
+                        "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.46) 52%, rgba(0,0,0,0.74) 100%)",
+                      pointerEvents: "none",
                     }}
-                  >
-                    <OffthreadVideo
-                      src={timeline.source.talkingHeadUrl}
-                      muted
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                        objectPosition: `${spPosX}% ${spPosY}%`,
-                        transform: `scale(${spScale})`,
-                        transformOrigin: `${spPosX}% ${spPosY}%`,
-                      }}
-                    />
-                  </div>
-                );
-              })}
-              {/* Clean bottom contrast scrim for razor-sharp subtitles */}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Secondary Multi-Speaker Panel(s) (Panel 1 / Panel 2) — persistently pre-synced in preview! */}
+            {secondaryIndices.map((spIdx) => {
+              const sp = isMultiActive ? multiSpeakers![spIdx] : null;
+              const panelVisible = Boolean(sp);
+              const spPosX = sp
+                ? computeDeadCenterObjectPosX(sp.focusX, "16:9", compW, panelH)
+                : 72;
+              const spPosY = sp
+                ? Math.round(Math.max(0.16, Math.min(0.62, sp.focusY)) * 100)
+                : 34;
+              const spScale = Number((scale * 1.16).toFixed(4));
+              return (
+                <div
+                  key={`sp-panel-${spIdx}`}
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    top: panelVisible ? spIdx * panelH : 0,
+                    height: panelVisible ? panelH : Math.ceil(compH / 2),
+                    overflow: "hidden",
+                    zIndex: panelVisible ? 2 : 0,
+                    visibility: panelVisible ? "visible" : "hidden",
+                    opacity: panelVisible ? multiOpacity : 0,
+                    pointerEvents: "none",
+                    borderTop: panelVisible ? `3px solid ${brand.colors.accent}` : "none",
+                    boxShadow: panelVisible ? "0 -6px 18px rgba(0,0,0,0.45)" : "none",
+                  }}
+                >
+                  <OffthreadVideo
+                    src={timeline.source.talkingHeadUrl}
+                    muted
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      objectPosition: `${spPosX}% ${spPosY}%`,
+                      transform: `scale(${spScale})`,
+                      transformOrigin: `${spPosX}% ${spPosY}%`,
+                    }}
+                  />
+                </div>
+              );
+            })}
+
+            {/* Clean bottom contrast scrim across multi-speaker split for razor-sharp subtitles */}
+            {isMultiActive && (
               <div
                 style={{
                   position: "absolute",
@@ -579,139 +835,37 @@ export const VideoStage: React.FC<{
                   right: 0,
                   bottom: 0,
                   height: Math.round(compH * 0.34),
+                  opacity: multiOpacity,
+                  zIndex: 3,
                   background:
                     "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.48) 55%, rgba(0,0,0,0.78) 100%)",
                   pointerEvents: "none",
                 }}
               />
-            </AbsoluteFill>
-          );
-        }
-
-        return (
-        <div
-          style={{
-            position: "absolute",
-            left: boxLeft,
-            top: boxTop,
-            width: boxWidth,
-            height: boxHeight,
-            borderRadius: isDomeStyle ? undefined : boxRadius,
-            borderTopLeftRadius: isDomeStyle ? boxRadius : undefined,
-            borderTopRightRadius: isDomeStyle ? boxRadius : undefined,
-            overflow: "hidden",
-            zIndex: isMotionCanvas && splitMorph > 0.4 ? 12 : 1,
-            transform:
-              Math.abs(polaroidRotateDeg) > 0.05
-                ? `rotate(${polaroidRotateDeg.toFixed(2)}deg)`
-                : undefined,
-            border: isDarkSpotlight
-              ? "none"
-              : splitMorph > 0.05
-                ? isMotionCanvas
-                  ? `4px solid ${brand.colors.accent}`
-                  : isLimeKinetic
-                    ? `3px solid ${brand.colors.accent}`
-                    : isSaasStudio
-                      ? "2px solid rgba(17, 24, 39, 0.1)"
-                      : isDomeStyle
-                        ? `5px solid ${brand.colors.accent}`
-                        : isPaperCollage
-                          ? "14px solid #FAF9F6"
-                          : isSketchBoard
-                            ? `3px solid ${brand.colors.textPrimary}`
-                            : `1.5px solid ${brand.colors.surfaceBorder}`
-                : "none",
-            boxShadow: isDarkSpotlight
-              ? "none"
-              : splitMorph > 0.05 && brand.frameStyle.talkingHeadShadow
-                ? isSketchBoard
-                  ? `${variation.sketchShadowSign * 10}px 10px 0px ${brand.colors.textPrimary}`
-                  : isLimeKinetic
-                    ? `0 22px 54px rgba(0, 0, 0, 0.5), 0 0 28px ${brand.colors.accentSoft}`
-                    : isSaasStudio
-                      ? "0 18px 42px rgba(15, 23, 42, 0.14)"
-                      : isPaperCollage
-                        ? "0 26px 56px rgba(0, 0, 0, 0.32)"
-                        : `0 20px 48px rgba(0, 0, 0, ${(0.28 * splitMorph).toFixed(3)})`
-                : "none",
-          }}
-        >
-          <OffthreadVideo
-            src={timeline.source.talkingHeadUrl}
-            muted
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              objectPosition: `${objPosX}% ${objPosY}%`,
-              transform: `scale(${scale.toFixed(4)})`,
-              transformOrigin: `${objPosX}% ${objPosY}%`,
-            }}
-          />
-
-          {/* Seamless top-feathered noir mask in Dark Spotlight mode (fades out cleanly during full-frame monologue!) */}
-          {isDarkSpotlight && splitMorph > 0.01 && (
-            <>
-              <div
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: 300,
-                  opacity: splitMorph,
-                  background:
-                    "linear-gradient(180deg, #050608 0%, rgba(5,6,8,0.82) 32%, rgba(5,6,8,0) 100%)",
-                  pointerEvents: "none",
-                }}
-              />
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  opacity: splitMorph,
-                  background:
-                    "radial-gradient(ellipse 72% 85% at 50% 55%, rgba(0,0,0,0) 46%, rgba(5,6,8,0.82) 100%)",
-                  pointerEvents: "none",
-                }}
-              />
-            </>
-          )}
-
-          {/* Smooth bottom contrast scrim keeps captions crisp during full-frame monologue (including Dark Spotlight!) */}
-          {splitMorph < 0.98 && (
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 720,
-                opacity: 1 - splitMorph,
-                background:
-                  "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.46) 52%, rgba(0,0,0,0.74) 100%)",
-                pointerEvents: "none",
-              }}
-            />
-          )}
-        </div>
+            )}
+          </>
         );
       })()}
 
-      {/* B-Roll Cutaway Layer with smooth cross-reveal */}
+      {/* B-Roll Cutaway Layer with smooth cross-reveal (Sequence starts clip cleanly at 0.0s!) */}
       {isBroll && activeScene.brollPath && (
-        <AbsoluteFill style={{ overflow: "hidden", opacity: brollFade }}>
-          <OffthreadVideo
-            src={activeScene.brollPath}
-            muted
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              transform: `scale(${scale.toFixed(4)})`,
-            }}
-          />
+        <AbsoluteFill style={{ overflow: "hidden", opacity: brollFade, zIndex: 15 }}>
+          <Sequence
+            from={sceneStartFrame}
+            durationInFrames={sceneDurFrames}
+            layout="none"
+          >
+            <OffthreadVideo
+              src={activeScene.brollPath}
+              muted
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                transform: `scale(${scale.toFixed(4)})`,
+              }}
+            />
+          </Sequence>
           <div
             style={{
               position: "absolute",

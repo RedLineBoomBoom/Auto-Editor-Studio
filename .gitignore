@@ -2,10 +2,18 @@
 node_modules/
 dist/
 
-# Secrets & environment config (NEVER commit personal API keys)
+# Secrets, license keys & environment config (NEVER commit personal API keys or signing keys)
 .env
 .env.*
 !.env.example
+.agents/
+license-keys/
+license-server/
+scripts/license-keygen.mjs
+scripts/build-protected.mjs
+.license.json
+*.pem
+release/
 
 # User projects, raw footage, and rendered outputs
 projects/

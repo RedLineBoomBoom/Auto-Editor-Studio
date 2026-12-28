@@ -17,6 +17,7 @@ import type {
   CaptionChunk,
   EditingStyle,
   GraphicOverlay,
+  LicenseStatus,
   SceneSegment,
   SfxEvent,
   SfxType,
@@ -45,6 +46,7 @@ export interface ClipInspectorProps {
   projectId: string;
   timeline: TimelineEDL;
   brands: BrandKit[];
+  licenseStatus?: LicenseStatus | null;
   selection: NleSelection;
   currentTimeSec: number;
   onUpdateTimeline: (next: TimelineEDL) => void;
@@ -61,6 +63,7 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
   projectId,
   timeline,
   brands,
+  licenseStatus,
   selection,
   currentTimeSec,
   onUpdateTimeline,
@@ -346,6 +349,14 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
             <Layers size={15} color="#ffb895" /> {g.type}
           </div>
           <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onSplitSceneAtPlayhead}
+              title="Potong / Split grafis di Playhead (Ctrl+B)"
+            >
+              <Scissors size={12} /> Split
+            </button>
             <button
               type="button"
               className="btn btn-sm"
@@ -894,14 +905,24 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
           <div className="nle-inspector-title">
             <Subtitles size={15} color="#6ce3b1" /> Subtitle ({cap.id})
           </div>
-          <button
-            type="button"
-            className="btn btn-sm btn-danger"
-            onClick={onDeleteSelected}
-            title="Hapus subtitle (Del)"
-          >
-            <Trash2 size={12} />
-          </button>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onSplitSceneAtPlayhead}
+              title="Potong / Split subtitle di Playhead (Ctrl+B)"
+            >
+              <Scissors size={12} /> Split
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={onDeleteSelected}
+              title="Hapus subtitle (Del)"
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
         </div>
 
         <div className="grid-even">
@@ -1028,6 +1049,86 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Subtitle On-Screen Position Controls (synced 1:1 with Preview Drag & Drop!) */}
+        <div
+          style={{
+            marginTop: 10,
+            padding: "9px 10px",
+            borderRadius: 9,
+            background: "rgba(46, 168, 119, 0.06)",
+            border: "1px solid rgba(46, 168, 119, 0.28)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 6,
+              fontSize: 11,
+              fontWeight: 700,
+            }}
+          >
+            <span>Posisi Subtitle di Layar</span>
+            {((timeline.captionOffsetX ?? 0) !== 0 ||
+              (timeline.captionOffsetY ?? 0) !== 0) && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: "2px 7px", fontSize: 10 }}
+                onClick={() =>
+                  onUpdateTimeline({
+                    ...timeline,
+                    captionOffsetX: 0,
+                    captionOffsetY: 0,
+                  })
+                }
+              >
+                Reset Tengah
+              </button>
+            )}
+          </div>
+          <div className="grid-even">
+            <div className="field" style={{ marginBottom: 4 }}>
+              <label>Horizontal X ({timeline.captionOffsetX ?? 0}px)</label>
+              <input
+                type="range"
+                min={-360}
+                max={360}
+                step={5}
+                value={timeline.captionOffsetX ?? 0}
+                onChange={(e) =>
+                  onUpdateTimeline({
+                    ...timeline,
+                    captionOffsetX: parseInt(e.target.value, 10),
+                  })
+                }
+                style={{ width: "100%" }}
+              />
+            </div>
+            <div className="field" style={{ marginBottom: 4 }}>
+              <label>Vertikal Y ({timeline.captionOffsetY ?? 0}px)</label>
+              <input
+                type="range"
+                min={-800}
+                max={420}
+                step={5}
+                value={timeline.captionOffsetY ?? 0}
+                onChange={(e) =>
+                  onUpdateTimeline({
+                    ...timeline,
+                    captionOffsetY: parseInt(e.target.value, 10),
+                  })
+                }
+                style={{ width: "100%" }}
+              />
+            </div>
+          </div>
+          <div style={{ fontSize: 10.5, color: "var(--muted)" }}>
+            Tip: Anda bisa langsung <strong>drag &amp; drop subtitle</strong> di layar preview video (double-click untuk reset).
+          </div>
+        </div>
       </div>
     );
   }
@@ -1142,15 +1243,21 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
         <select
           className="select"
           value={timeline.brandId}
-          onChange={(e) =>
-            onUpdateTimeline({ ...timeline, brandId: e.target.value })
-          }
+          onChange={(e) => {
+            const allowed = licenseStatus?.entitlements?.allowedBrandIds;
+            if (allowed && !allowed.includes(e.target.value)) return;
+            onUpdateTimeline({ ...timeline, brandId: e.target.value });
+          }}
         >
-          {brands.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
+          {brands.map((b) => {
+            const allowed = licenseStatus?.entitlements?.allowedBrandIds;
+            const locked = Boolean(allowed && !allowed.includes(b.id));
+            return (
+              <option key={b.id} value={b.id} disabled={locked}>
+                {locked ? `🔒 ${b.name} (PRO)` : b.name}
+              </option>
+            );
+          })}
         </select>
       </div>
 
@@ -1212,8 +1319,22 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
           </button>
           <button
             type="button"
+            disabled={licenseStatus?.entitlements?.allowGenerativeStyle === false}
+            style={{
+              opacity:
+                licenseStatus?.entitlements?.allowGenerativeStyle === false
+                  ? 0.5
+                  : 1,
+              cursor:
+                licenseStatus?.entitlements?.allowGenerativeStyle === false
+                  ? "not-allowed"
+                  : "pointer",
+            }}
             className={`preview-pill ${timeline.styleMode === "generative" ? "active" : ""}`}
-            onClick={() =>
+            onClick={() => {
+              if (licenseStatus?.entitlements?.allowGenerativeStyle === false) {
+                return;
+              }
               onUpdateTimeline({
                 ...timeline,
                 styleMode: "generative" as StyleMode,
@@ -1226,10 +1347,12 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
                   timeline.variationSeed && timeline.variationSeed > 0
                     ? timeline.variationSeed
                     : Math.floor(1000 + Math.random() * 899999),
-              })
-            }
+              });
+            }}
           >
-            Generative Style
+            {licenseStatus?.entitlements?.allowGenerativeStyle === false
+              ? "🔒 Generative (PRO)"
+              : "Generative Style"}
           </button>
         </div>
 
@@ -1258,6 +1381,10 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
               <option value="lime-kinetic">Emerald Lime 2.5D</option>
               <option value="saas-studio">White SaaS Dashboard</option>
               <option value="apple-keynote">Apple Dark Keynote</option>
+              <option value="amber-noir">Amber Noir Light-Leak (Text Behind)</option>
+              <option value="quiet-luxury">Quiet-Luxury Plum Editorial (Text Behind)</option>
+              <option value="kinetic-lime">Kinetic Lime Collage (Text Behind)</option>
+              <option value="royal-cobalt">Royal Cobalt Cream Editorial (Text Behind)</option>
               <option value="editorial-split">Editorial Split Variatif</option>
             </select>
           </div>
@@ -1286,17 +1413,23 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
           }}
         >
           <span>Watermark Video (Teks / Logo)</span>
-          {(timeline.watermark?.text || timeline.watermark?.imagePath) && (
-            <button
-              type="button"
-              className="btn btn-sm btn-danger"
-              style={{ padding: "2px 7px", fontSize: 10.5 }}
-              onClick={() =>
-                patchWatermark({ text: "", imagePath: undefined })
-              }
-            >
-              Hapus
-            </button>
+          {licenseStatus?.entitlements?.forceWatermarkText ? (
+            <span className="badge neutral" style={{ fontSize: 10 }}>
+              🔒 Wajib (TRIAL)
+            </span>
+          ) : (
+            (timeline.watermark?.text || timeline.watermark?.imagePath) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                style={{ padding: "2px 7px", fontSize: 10.5 }}
+                onClick={() =>
+                  patchWatermark({ text: "", imagePath: undefined })
+                }
+              >
+                Hapus
+              </button>
+            )
           )}
         </div>
 
@@ -1357,7 +1490,22 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
         {(timeline.watermark?.text || timeline.watermark?.imagePath) && (
           <>
             <div className="field" style={{ marginBottom: 8 }}>
-              <label>Posisi Watermark</label>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                <label style={{ marginBottom: 0 }}>Preset Sudut Watermark</label>
+                {(typeof timeline.watermark?.xPct === "number" ||
+                  typeof timeline.watermark?.yPct === "number") && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ padding: "1px 6px", fontSize: 10 }}
+                    onClick={() =>
+                      patchWatermark({ xPct: undefined, yPct: undefined })
+                    }
+                  >
+                    Reset Sudut
+                  </button>
+                )}
+              </div>
               <select
                 className="select"
                 value={timeline.watermark?.position ?? "top-left"}
@@ -1368,6 +1516,8 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
                       | "top-right"
                       | "bottom-left"
                       | "bottom-right",
+                    xPct: undefined,
+                    yPct: undefined,
                   })
                 }
               >
@@ -1376,6 +1526,59 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
                 <option value="bottom-left">Kiri Bawah</option>
                 <option value="bottom-right">Kanan Bawah</option>
               </select>
+            </div>
+            <div className="grid-even" style={{ marginBottom: 8 }}>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>
+                  Posisi X ({Math.round(timeline.watermark?.xPct ?? (timeline.watermark?.position?.includes("right") ? 84 : 16))}%)
+                </label>
+                <input
+                  type="range"
+                  min={4}
+                  max={96}
+                  step={1}
+                  value={Math.round(
+                    timeline.watermark?.xPct ??
+                      (timeline.watermark?.position?.includes("right") ? 84 : 16)
+                  )}
+                  onChange={(e) =>
+                    patchWatermark({
+                      xPct: parseInt(e.target.value, 10),
+                      yPct:
+                        timeline.watermark?.yPct ??
+                        (timeline.watermark?.position?.includes("bottom") ? 86 : 8),
+                    })
+                  }
+                  style={{ width: "100%" }}
+                />
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>
+                  Posisi Y ({Math.round(timeline.watermark?.yPct ?? (timeline.watermark?.position?.includes("bottom") ? 86 : 8))}%)
+                </label>
+                <input
+                  type="range"
+                  min={3}
+                  max={97}
+                  step={1}
+                  value={Math.round(
+                    timeline.watermark?.yPct ??
+                      (timeline.watermark?.position?.includes("bottom") ? 86 : 8)
+                  )}
+                  onChange={(e) =>
+                    patchWatermark({
+                      xPct:
+                        timeline.watermark?.xPct ??
+                        (timeline.watermark?.position?.includes("right") ? 84 : 16),
+                      yPct: parseInt(e.target.value, 10),
+                    })
+                  }
+                  style={{ width: "100%" }}
+                />
+              </div>
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--muted)", marginBottom: 8 }}>
+              Tip: Tarik langsung <strong>Watermark</strong> di layar preview untuk memindahkan bebas ke mana saja.
             </div>
             <div className="grid-even">
               <div className="field" style={{ marginBottom: 0 }}>
@@ -1422,8 +1625,9 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
             type="button"
             className="btn btn-sm"
             onClick={onSplitSceneAtPlayhead}
+            title="Potong / Split Subtitle, Grafis, atau Scene di posisi playhead (Ctrl+B)"
           >
-            <Scissors size={12} /> Split Scene
+            <Scissors size={12} /> Split (Ctrl+B)
           </button>
           <button
             type="button"
@@ -1511,8 +1715,8 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
         <div>• Tarik ujung kiri/kanan klip untuk memperpanjang/memotong durasi.</div>
         <div>
           • Shortcut: <code>Space</code> Play/Pause • <code>←/→</code> Geser
-          0,1s • <code>S</code> Split • <code>Ctrl+Z</code> Undo •{" "}
-          <code>Ctrl+S</code> Simpan.
+          0,1s • <code>Ctrl+B</code> / <code>S</code> Split • <code>Ctrl+Z</code>{" "}
+          Undo • <code>Ctrl+S</code> Simpan.
         </div>
       </div>
     </div>

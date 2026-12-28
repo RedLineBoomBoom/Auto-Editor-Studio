@@ -131,6 +131,11 @@ function rewriteTimelineMediaUrls(
       talkingHeadUrl: timeline.source.talkingHeadUrl
         ? server.registerFile(timeline.source.talkingHeadUrl)
         : "",
+      subjectForegroundUrl:
+        timeline.source.subjectForegroundUrl &&
+        fs.existsSync(timeline.source.subjectForegroundUrl)
+          ? server.registerFile(timeline.source.subjectForegroundUrl)
+          : undefined,
       audioMasterUrl: timeline.source.audioMasterUrl
         ? server.registerFile(timeline.source.audioMasterUrl)
         : undefined,
@@ -162,12 +167,28 @@ export async function getRemotionBundle(): Promise<string> {
   if (cachedBundleLocation && fs.existsSync(cachedBundleLocation)) {
     return cachedBundleLocation;
   }
-  const { bundle } = await import("@remotion/bundler");
+
+  const prebuiltDir = path.join(ROOT_DIR, "dist", "remotion-bundle");
   const entryPoint = path.join(ROOT_DIR, "src", "remotion", "index.ts");
+  const hasPrebuilt = fs.existsSync(path.join(prebuiltDir, "index.html"));
+  const hasSource = fs.existsSync(entryPoint);
+
+  // In protected/distributed releases (no src/remotion/) or when prebuilt bundle is explicitly enabled,
+  // serve the pre-compiled source-map-free Remotion bundle directly.
+  if (
+    hasPrebuilt &&
+    (!hasSource || process.env.AUTO_EDITOR_USE_PREBUILT_REMOTION === "1")
+  ) {
+    cachedBundleLocation = prebuiltDir;
+    return cachedBundleLocation;
+  }
+
+  const { bundle } = await import("@remotion/bundler");
   cachedBundleLocation = await bundle({
     entryPoint,
     webpackOverride: (config) => ({
       ...config,
+      devtool: false,
       resolve: {
         ...config.resolve,
         extensionAlias: {

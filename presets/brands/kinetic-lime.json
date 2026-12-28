@@ -1,0 +1,44 @@
+{
+  "id": "kinetic-lime",
+  "name": "Kinetic Lime Collage",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Gaya kreator dinamis berenergi tinggi: tulisan kursif putih menimpa huruf kapital tinggi (tall condensed) hijau neon lime di belakang pembicara, blob organik melayang, dan cutaway kanvas putih berteks melengkung.",
+  "register": "editorial",
+  "intensity": "dynamic",
+  "layoutArchitecture": "kinetic-lime",
+  "surfaceStyle": "soft-card",
+  "colors": {
+    "canvasBg": "#F4F5F2",
+    "canvasPattern": "rgba(17, 24, 39, 0.04)",
+    "surface": "#FFFFFF",
+    "surfaceBorder": "rgba(17, 24, 39, 0.10)",
+    "textPrimary": "#111827",
+    "textMuted": "#52525B",
+    "accent": "#A3E635",
+    "accentSoft": "rgba(163, 230, 53, 0.26)",
+    "accentText": "#111827",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#A3E635",
+    "captionStroke": "rgba(10, 14, 10, 0.92)"
+  },
+  "typography": {
+    "displayFont": "Space Grotesk",
+    "serifFont": "Instrument Serif",
+    "captionScale": 1.04,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 16,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "warm",
+    "bgmDuckDb": -20,
+    "sfxGainDb": -9,
+    "silenceThresholdMs": 360,
+    "silenceDb": -35
+  },
+  "glossary": []
+}

@@ -10,6 +10,7 @@ import {
   Film,
   Link2,
   Loader2,
+  Lock,
   Music,
   Play,
   Plus,
@@ -35,6 +36,7 @@ import {
   type EditingStyle,
   type ExportOptions,
   type JobState,
+  type LicenseStatus,
   type OutputAspectRatio,
   type SettingsState,
   type StyleMode,
@@ -94,6 +96,7 @@ const RATIO_OPTIONS: Array<{
 export const CreateView: React.FC<{
   brands: BrandKit[];
   settings: SettingsState | null;
+  licenseStatus?: LicenseStatus | null;
   activeJob: JobState | null;
   isActive: boolean;
   onStartJob: (job: JobState) => void;
@@ -102,6 +105,7 @@ export const CreateView: React.FC<{
 }> = ({
   brands,
   settings,
+  licenseStatus,
   activeJob,
   isActive,
   onStartJob,
@@ -109,6 +113,14 @@ export const CreateView: React.FC<{
   onGoSettings,
 }) => {
   const { bi } = useI18n();
+  const ent = licenseStatus?.entitlements;
+  const maxClipsAllowed = ent?.maxClipCount ?? 10;
+  const allowGenStyle = ent?.allowGenerativeStyle ?? true;
+  const allowAutoBroll = ent?.allowAutoBRoll ?? true;
+  const allowedBrandIds = ent?.allowedBrandIds ?? null;
+  const isBrandAllowed = (id: string) =>
+    !allowedBrandIds || allowedBrandIds.includes(id);
+
   const [step, setStep] = useState<WizardStep>(1);
 
   // Step 1: Footage & Aspect Ratio
@@ -152,6 +164,7 @@ export const CreateView: React.FC<{
   const [autoBrollMode, setAutoBrollMode] =
     useState<Exclude<AutoBRollMode, "off">>("hybrid");
   const [autoBrollCount, setAutoBrollCount] = useState(3);
+  const [enableTextBehindSubject, setEnableTextBehindSubject] = useState(false);
   const [enableImages, setEnableImages] = useState(true);
   const [enableQa, setEnableQa] = useState(true);
 
@@ -183,6 +196,42 @@ export const CreateView: React.FC<{
     videoFiles.length > 0 ||
     youtubeItems.length > 0 ||
     /^https?:\/\/.*(youtube\.com|youtu\.be)/i.test(ytInput.trim());
+
+  // Keep selected options clamped to active license tier entitlements
+  useEffect(() => {
+    if (clipCount > maxClipsAllowed) setClipCount(maxClipsAllowed);
+    if (!allowGenStyle && styleMode === "generative") setStyleMode("static");
+    if (!allowAutoBroll && enableAutoBroll) setEnableAutoBroll(false);
+    if (allowedBrandIds && !allowedBrandIds.includes(brandId)) {
+      setBrandId(allowedBrandIds[0] ?? "warm-paper");
+    }
+  }, [
+    maxClipsAllowed,
+    allowGenStyle,
+    allowAutoBroll,
+    allowedBrandIds,
+    clipCount,
+    styleMode,
+    enableAutoBroll,
+    brandId,
+  ]);
+
+  // Auto-enable AI Text Behind Subject when selecting one of the 4 Depth Editorial Brand Kits / styles
+  useEffect(() => {
+    const depthArchs = new Set([
+      "amber-noir",
+      "quiet-luxury",
+      "kinetic-lime",
+      "royal-cobalt",
+    ]);
+    const bObj = brands.find((b) => b.id === brandId);
+    const isDepth =
+      (bObj && depthArchs.has(bObj.layoutArchitecture)) ||
+      (styleMode === "generative" && depthArchs.has(editingStyle));
+    if (isDepth) {
+      setEnableTextBehindSubject(true);
+    }
+  }, [brandId, styleMode, editingStyle, brands]);
 
   // Automatically bring user to Step 3 while a pipeline job is actively running
   useEffect(() => {
@@ -339,6 +388,7 @@ export const CreateView: React.FC<{
       form.append("skipRetake", String(!enableRetake));
       form.append("autoBrollMode", enableAutoBroll ? autoBrollMode : "off");
       form.append("autoBrollCount", String(autoBrollCount));
+      form.append("enableTextBehindSubject", String(enableTextBehindSubject));
       form.append("skipImages", String(!enableImages));
       form.append("skipQa", String(!enableQa));
       form.append("renderNow", String(renderNow));
@@ -1095,42 +1145,73 @@ export const CreateView: React.FC<{
 
               <div className="grid-even">
                 <div className="field" style={{ marginBottom: 0 }}>
-                  <label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     {bi(
                       "Jumlah Video dari Footage Ini",
                       "Videos to Generate from Footage"
                     )}
+                    {maxClipsAllowed < 10 && (
+                      <span className="badge neutral" style={{ fontSize: 10 }}>
+                        {bi(`Maks ${maxClipsAllowed} (${ent?.tier})`, `Max ${maxClipsAllowed} (${ent?.tier})`)}
+                      </span>
+                    )}
                   </label>
                   <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    {[1, 2, 3, 5].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className={`preview-pill ${clipCount === n ? "active" : ""}`}
-                        style={{ flex: 1, padding: "8px 5px", fontSize: 12 }}
-                        onClick={() => {
-                          setClipCount(n);
-                          if (n > 1) {
-                            setAutoHighlight(true);
-                            setClipStart("");
-                            setClipEnd("");
+                    {[1, 2, 3, 5].map((n) => {
+                      const locked = n > maxClipsAllowed;
+                      const reqTier = n > 3 ? "STUDIO" : "PRO";
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          disabled={locked}
+                          className={`preview-pill ${clipCount === n ? "active" : ""}`}
+                          style={{
+                            flex: 1,
+                            padding: "8px 5px",
+                            fontSize: 12,
+                            opacity: locked ? 0.45 : 1,
+                            cursor: locked ? "not-allowed" : "pointer",
+                          }}
+                          title={
+                            locked
+                              ? bi(
+                                  `Butuh paket ${reqTier} untuk ${n} klip sekaligus`,
+                                  `Requires ${reqTier} plan for ${n} clips at once`
+                                )
+                              : undefined
                           }
-                        }}
-                      >
-                        {n}
-                      </button>
-                    ))}
+                          onClick={() => {
+                            if (locked) return;
+                            setClipCount(n);
+                            if (n > 1) {
+                              setAutoHighlight(true);
+                              setClipStart("");
+                              setClipEnd("");
+                            }
+                          }}
+                        >
+                          {locked ? `🔒 ${n}` : n}
+                        </button>
+                      );
+                    })}
                     <input
                       type="number"
                       min={1}
-                      max={10}
+                      max={maxClipsAllowed}
+                      disabled={maxClipsAllowed <= 1}
                       className="input"
-                      style={{ width: 54, padding: "7px 6px", textAlign: "center" }}
+                      style={{
+                        width: 54,
+                        padding: "7px 6px",
+                        textAlign: "center",
+                        opacity: maxClipsAllowed <= 1 ? 0.5 : 1,
+                      }}
                       value={clipCount}
                       onChange={(e) => {
                         const val = Math.max(
                           1,
-                          Math.min(10, Number(e.target.value) || 1)
+                          Math.min(maxClipsAllowed, Number(e.target.value) || 1)
                         );
                         setClipCount(val);
                         if (val > 1) {
@@ -1139,7 +1220,10 @@ export const CreateView: React.FC<{
                           setClipEnd("");
                         }
                       }}
-                      title={bi("Jumlah video kustom (1-10)", "Custom video count (1-10)")}
+                      title={bi(
+                        `Jumlah video kustom (1-${maxClipsAllowed})`,
+                        `Custom video count (1-${maxClipsAllowed})`
+                      )}
                     />
                   </div>
                 </div>
@@ -1271,45 +1355,64 @@ export const CreateView: React.FC<{
                     paddingRight: 4,
                   }}
                 >
-                  {brands.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      className={`brand-card ${brandId === b.id ? "selected" : ""}`}
-                      onClick={() => setBrandId(b.id)}
-                    >
-                      <div className="swatch-row">
-                        <span
-                          className="swatch"
-                          style={{ backgroundColor: b.colors.canvasBg }}
-                        />
-                        <span
-                          className="swatch"
-                          style={{ backgroundColor: b.colors.accent }}
-                        />
-                        <span
-                          className="swatch"
-                          style={{ backgroundColor: b.colors.textPrimary }}
-                        />
-                        <span
-                          style={{
-                            marginLeft: "auto",
-                            fontSize: 10.5,
-                            color: "var(--muted)",
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {b.intensity}
-                        </span>
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                        {b.name}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
-                        {b.typography.displayFont} + {b.typography.serifFont}
-                      </div>
-                    </button>
-                  ))}
+                  {brands.map((b) => {
+                    const locked = !isBrandAllowed(b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        disabled={locked}
+                        className={`brand-card ${brandId === b.id ? "selected" : ""}`}
+                        style={{
+                          opacity: locked ? 0.5 : 1,
+                          cursor: locked ? "not-allowed" : "pointer",
+                        }}
+                        title={
+                          locked
+                            ? bi(
+                                "Terkunci di paket TRIAL — Upgrade ke PRO untuk membuka semua 14 Brand Kit",
+                                "Locked on TRIAL — Upgrade to PRO to unlock all 14 Brand Kits"
+                              )
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (!locked) setBrandId(b.id);
+                        }}
+                      >
+                        <div className="swatch-row">
+                          <span
+                            className="swatch"
+                            style={{ backgroundColor: b.colors.canvasBg }}
+                          />
+                          <span
+                            className="swatch"
+                            style={{ backgroundColor: b.colors.accent }}
+                          />
+                          <span
+                            className="swatch"
+                            style={{ backgroundColor: b.colors.textPrimary }}
+                          />
+                          <span
+                            style={{
+                              marginLeft: "auto",
+                              fontSize: 10.5,
+                              color: locked ? "var(--accent)" : "var(--muted)",
+                              textTransform: "uppercase",
+                              fontWeight: locked ? 700 : 400,
+                            }}
+                          >
+                            {locked ? "🔒 PRO" : b.intensity}
+                          </span>
+                        </div>
+                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                          {b.name}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                          {b.typography.displayFont} + {b.typography.serifFont}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* STATIC TEMPLATE vs GENERATIVE STYLE ENGINE */}
@@ -1354,13 +1457,34 @@ export const CreateView: React.FC<{
                     </button>
                     <button
                       type="button"
+                      disabled={!allowGenStyle}
                       className={`preview-pill ${styleMode === "generative" ? "active" : ""}`}
-                      style={{ padding: "8px 10px", fontSize: 12 }}
-                      onClick={() => setStyleMode("generative")}
+                      style={{
+                        padding: "8px 10px",
+                        fontSize: 12,
+                        opacity: allowGenStyle ? 1 : 0.5,
+                        cursor: allowGenStyle ? "pointer" : "not-allowed",
+                      }}
+                      title={
+                        !allowGenStyle
+                          ? bi(
+                              "Butuh paket PRO / STUDIO untuk membuka Generative Style",
+                              "Requires PRO / STUDIO plan to unlock Generative Style"
+                            )
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (allowGenStyle) setStyleMode("generative");
+                      }}
                     >
+                      {!allowGenStyle && <Lock size={11} style={{ marginRight: 4, verticalAlign: "-1px" }} />}
                       {bi(
-                        "Generative Style (Unik Tiap Render)",
-                        "Generative Style (Unique Each Render)"
+                        allowGenStyle
+                          ? "Generative Style (Unik Tiap Render)"
+                          : "Generative Style (PRO)",
+                        allowGenStyle
+                          ? "Generative Style (Unique Each Render)"
+                          : "Generative Style (PRO)"
                       )}
                     </button>
                   </div>
@@ -1417,6 +1541,18 @@ export const CreateView: React.FC<{
                           <option value="apple-keynote">
                             Apple Dark Keynote — Slide gelap minimalis 2 warna + checklist biru iOS + chat iMessage
                           </option>
+                          <option value="amber-noir">
+                            Amber Noir Light-Leak — Refraksi cahaya amber + grid arsitektur + teks di belakang orang
+                          </option>
+                          <option value="quiet-luxury">
+                            Quiet-Luxury Plum — Serif Didone elegan + oval coretan tangan + bintang emas ✦ di belakang orang
+                          </option>
+                          <option value="kinetic-lime">
+                            Kinetic Lime Collage — Script putih + huruf condensed hijau neon di belakang bahu + B-Roll 3D
+                          </option>
+                          <option value="royal-cobalt">
+                            Royal Cobalt Cream — Kanvas krem plester + serif biru kobalt + bintang emas ✦ + kartu cutaway
+                          </option>
                           <option value="editorial-split">
                             Editorial Split Variatif — Split-screen dengan ritme &amp; variasi acak
                           </option>
@@ -1462,6 +1598,10 @@ export const CreateView: React.FC<{
                         "lime-kinetic": "Emerald Lime",
                         "saas-studio": "White SaaS",
                         "apple-keynote": "Apple Keynote",
+                        "amber-noir": "Amber Noir",
+                        "quiet-luxury": "Quiet-Luxury",
+                        "kinetic-lime": "Kinetic Lime",
+                        "royal-cobalt": "Royal Cobalt",
                         "dark-spotlight": "Dark Spotlight",
                         "motion-canvas": "Motion Canvas",
                         "paper-collage": "Paper Collage",
@@ -1662,6 +1802,30 @@ export const CreateView: React.FC<{
                   <label className="toggle-row">
                     <div>
                       <div style={{ fontWeight: 600 }}>
+                        {bi(
+                          "AI Text Behind Subject (Tulisan di Belakang Orang)",
+                          "AI Text Behind Subject (3-Layer Depth Mask)"
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                        {bi(
+                          "Memisahkan tubuh pembicara otomatis secara lokal (Robust Video Matting) agar teks & grafis lewat di belakang kepala/bahu (+15–45 dtk render)",
+                          "Locally isolates speaker foreground (Robust Video Matting) so kinetic text & graphics pass behind head/shoulders (+15–45s)"
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={enableTextBehindSubject}
+                      onChange={(e) =>
+                        setEnableTextBehindSubject(e.target.checked)
+                      }
+                    />
+                  </label>
+
+                  <label className="toggle-row">
+                    <div>
+                      <div style={{ fontWeight: 600 }}>
                         Auto Retake &amp; Silence Cut
                       </div>
                       <div style={{ fontSize: 12, color: "var(--muted)" }}>
@@ -1682,8 +1846,9 @@ export const CreateView: React.FC<{
                     style={{
                       borderRadius: 9,
                       background: "var(--panel)",
-                      border: `1px solid ${enableAutoBroll ? "rgba(217, 107, 56, 0.45)" : "var(--border)"}`,
+                      border: `1px solid ${enableAutoBroll && allowAutoBroll ? "rgba(217, 107, 56, 0.45)" : "var(--border)"}`,
                       overflow: "hidden",
+                      opacity: allowAutoBroll ? 1 : 0.65,
                     }}
                   >
                     <label
@@ -1692,26 +1857,40 @@ export const CreateView: React.FC<{
                         border: "none",
                         borderRadius: 0,
                         background: "transparent",
+                        cursor: allowAutoBroll ? "pointer" : "not-allowed",
                       }}
                     >
                       <div>
-                        <div style={{ fontWeight: 600 }}>
+                        <div style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
                           {bi(
                             "Auto B-Roll Kontekstual oleh AI Agent (Opsional)",
                             "Contextual Auto B-Roll by AI Agent (Optional)"
                           )}
+                          {!allowAutoBroll && (
+                            <span className="badge neutral" style={{ fontSize: 10, color: "var(--accent)" }}>
+                              🔒 STUDIO / AGENCY
+                            </span>
+                          )}
                         </div>
                         <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                          {bi(
-                            "AI otomatis mencari stock video internet atau generate B-roll sendiri yang cocok dengan topik pembicaraan",
-                            "AI automatically searches internet stock footage or generates custom B-roll matching the spoken topic"
-                          )}
+                          {allowAutoBroll
+                            ? bi(
+                                "AI otomatis mencari stock video internet atau generate B-roll sendiri yang cocok dengan topik pembicaraan",
+                                "AI automatically searches internet stock footage or generates custom B-roll matching the spoken topic"
+                              )
+                            : bi(
+                                "Upgrade ke paket STUDIO atau AGENCY untuk mengaktifkan Auto B-Roll AI otomatis.",
+                                "Upgrade to STUDIO or AGENCY plan to unlock AI Contextual Auto B-Roll."
+                              )}
                         </div>
                       </div>
                       <input
                         type="checkbox"
-                        checked={enableAutoBroll}
-                        onChange={(e) => setEnableAutoBroll(e.target.checked)}
+                        disabled={!allowAutoBroll}
+                        checked={allowAutoBroll && enableAutoBroll}
+                        onChange={(e) => {
+                          if (allowAutoBroll) setEnableAutoBroll(e.target.checked);
+                        }}
                       />
                     </label>
 

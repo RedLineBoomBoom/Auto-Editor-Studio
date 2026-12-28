@@ -23,9 +23,11 @@ import {
 } from "../utils/config.js";
 import {
   buildTitledVideoStem,
+  findProjectPreviewMp4,
   getOutputStemFromTimeline,
   resolveProjectPaths,
 } from "../utils/projectPaths.js";
+import { enforceTimelineEntitlements } from "./license.js";
 
 export interface JobState {
   id: string;
@@ -145,6 +147,7 @@ class JobManager extends EventEmitter {
     editingStyle?: EditingStyle;
     variationSeed?: number;
     variantSlot?: number;
+    enableTextBehindSubject?: boolean;
   }): Promise<string> {
     const { job, clipLabel, progressBase, progressSpan } = opts;
     const [
@@ -328,6 +331,68 @@ class JobManager extends EventEmitter {
       timeline.watermark = opts.watermark;
     }
 
+    // Optional AI Text Behind Subject (3-Layer Robust Video Matting VP9 Alpha Foreground)
+    const DEPTH_ARCHS = new Set([
+      "amber-noir",
+      "quiet-luxury",
+      "kinetic-lime",
+      "royal-cobalt",
+    ]);
+    const styleNeedsMask =
+      DEPTH_ARCHS.has(brand.layoutArchitecture) ||
+      (opts.styleMode === "generative" &&
+        Boolean(opts.editingStyle && DEPTH_ARCHS.has(opts.editingStyle)));
+    const shouldMaskSubject =
+      opts.enableTextBehindSubject === true ||
+      (opts.enableTextBehindSubject !== false && styleNeedsMask);
+
+    if (shouldMaskSubject) {
+      try {
+        const { generateSubjectForegroundVideo, isSubjectMattingAvailable } =
+          await import("../pipeline/subjectMask.js");
+        if (isSubjectMattingAvailable()) {
+          this.update(
+            job,
+            {
+              stage: `${clipLabel}4.5/6 AI Text Behind Subject (Depth Mask)`,
+              progress: pct(0.66),
+            },
+            `${clipLabel}Menjalankan AI Subject Masking (Robust Video Matting) agar tulisan tampil di belakang pembicara...`
+          );
+          const fgWebmPath = path.join(workDir, "subject_fg.webm");
+          await generateSubjectForegroundVideo({
+            inputVideoPath: roughCut.roughCutVideoPath,
+            outputWebmPath: fgWebmPath,
+            fps: timeline.fps || 30,
+            onProgress: (p, detail) => {
+              this.update(job, {
+                stage: detail
+                  ? `${clipLabel}${detail}`
+                  : `${clipLabel}4.5/6 AI Subject Mask (${p}%)`,
+                progress: pct(0.66 + (p / 100) * 0.06),
+              });
+            },
+            onLog: (m) => this.update(job, {}, `${clipLabel}${m}`),
+          });
+          timeline.source.subjectForegroundUrl = fgWebmPath;
+        } else {
+          this.update(
+            job,
+            {},
+            `${clipLabel}AI Subject Mask dilewati (onnxruntime-node belum tersedia) — menggunakan framing editorial standar.`
+          );
+        }
+      } catch (maskErr) {
+        this.update(
+          job,
+          {},
+          `${clipLabel}Peringatan AI Subject Mask: ${maskErr instanceof Error ? maskErr.message : String(maskErr)} (lanjut render normal).`
+        );
+      }
+    }
+
+    timeline = enforceTimelineEntitlements(timeline);
+
     fs.writeFileSync(timelinePath, JSON.stringify(timeline, null, 2));
     this.update(
       job,
@@ -427,6 +492,7 @@ class JobManager extends EventEmitter {
     editingStyle?: EditingStyle;
     variationSeed?: number;
     batchDiversity?: BatchDiversityMode;
+    enableTextBehindSubject?: boolean;
   }): JobState {
     const requestedClips = Math.max(1, Math.min(10, Math.round(opts.clipCount ?? 1)));
     const batchDiversity: BatchDiversityMode =
@@ -759,6 +825,7 @@ class JobManager extends EventEmitter {
                 editingStyle: plan.editingStyle,
                 variationSeed: plan.variationSeed,
                 variantSlot: plan.variantSlot,
+                enableTextBehindSubject: opts.enableTextBehindSubject,
               });
               completedIds.push(doneId);
               this.update(job, {
@@ -891,6 +958,7 @@ class JobManager extends EventEmitter {
           styleMode: opts.styleMode,
           editingStyle: opts.editingStyle,
           variationSeed: baseSeed,
+          enableTextBehindSubject: opts.enableTextBehindSubject,
         });
 
         this.update(
@@ -954,7 +1022,7 @@ class JobManager extends EventEmitter {
 
     void (async () => {
       try {
-        const [{ formatTimecode, trimVideoWindow }, { probeMedia }] =
+        const [{ formatTimecode, trimVideoWindow }, { probeMedia, runFfmpeg }] =
           await Promise.all([
             import("../pipeline/clipper.js"),
             import("../utils/ffmpeg.js"),
@@ -966,6 +1034,517 @@ class JobManager extends EventEmitter {
           Math.max(startSec + 3, opts.endSec)
         );
         const workDir = ensureDir(path.join(paths.dataDir, "work"));
+        const stem = getOutputStemFromTimeline(prev);
+        const existingPreview = findProjectPreviewMp4(paths.outputDir, stem);
+        const roughCutPath =
+          prev.source.talkingHeadUrl && fs.existsSync(prev.source.talkingHeadUrl)
+            ? prev.source.talkingHeadUrl
+            : path.join(workDir, "roughcut.mp4");
+
+        // Check if we can do SURGICAL DELTA-ONLY INCREMENTAL RENDER:
+        // Preserves 100% of the existing rendered video & timeline in the overlapping region
+        // and ONLY transcribes/directs/renders the newly added head and/or tail seconds!
+        const prevWin = prev.sourceWindow;
+        const overlapStart = prevWin ? Math.max(startSec, prevWin.startSec) : 0;
+        const overlapEnd = prevWin ? Math.min(endSec, prevWin.endSec) : 0;
+        const overlapSec = overlapEnd - overlapStart;
+        const canDeltaExtend =
+          Boolean(prevWin) &&
+          overlapSec >= 1.5 &&
+          brandId === prev.brandId &&
+          fs.existsSync(roughCutPath) &&
+          (opts.renderNow === false || Boolean(existingPreview && fs.existsSync(existingPreview.fullPath)));
+
+        if (canDeltaExtend && prevWin) {
+          const leftAddSec = Math.max(0, prevWin.startSec - startSec);
+          const rightAddSec = Math.max(0, endSec - prevWin.endSec);
+          const hasLeftDelta = leftAddSec >= 0.35;
+          const hasRightDelta = rightAddSec >= 0.35;
+          const brand = loadBrandKit(brandId);
+          const deltaRoot = ensureDir(path.join(workDir, `delta_${Date.now()}`));
+
+          this.update(
+            job,
+            {
+              stage: "1/5 Mode Delta-Only (Pertahankan Video Lama)",
+              progress: 10,
+            },
+            `Mode Delta-Only Aktif: mempertahankan 100% bagian video final yang sudah jadi (${overlapSec.toFixed(1)}s) tanpa render ulang — hanya memproses tambahan${hasLeftDelta ? ` awal +${leftAddSec.toFixed(1)}s` : ""}${hasRightDelta ? ` akhir +${rightAddSec.toFixed(1)}s` : ""}!`
+          );
+
+          const [
+            { extractAndPolishVoice },
+            { transcribeAudio },
+            { analyzeFraming, detectAndTrackCameraShots },
+            { buildSfxEventsFromTimeline, directTimeline },
+            { renderFinalReel },
+          ] = await Promise.all([
+            import("../pipeline/audio.js"),
+            import("../pipeline/stt.js"),
+            import("../pipeline/framing.js"),
+            import("../pipeline/director.js"),
+            import("../pipeline/renderer.js"),
+          ]);
+
+          const buildDeltaPart = async (
+            side: "head" | "tail",
+            mStart: number,
+            mEnd: number,
+            pBase: number,
+            pSpan: number
+          ): Promise<{
+            rawPath: string;
+            renderedPath?: string;
+            timeline: TimelineEDL;
+            actualDur: number;
+          }> => {
+            const subWork = ensureDir(path.join(deltaRoot, side));
+            const label = side === "head" ? "Tambahan Awal" : "Tambahan Akhir";
+            const sliceDur = Number((mEnd - mStart).toFixed(2));
+            this.update(
+              job,
+              { stage: `Memotong ${label} (${sliceDur.toFixed(1)}s)`, progress: pBase },
+              `Memotong segmen ${label} [${formatTimecode(mStart)} – ${formatTimecode(mEnd)}] dari footage asli...`
+            );
+
+            const rawSlice = await trimVideoWindow({
+              inputVideoPath: masterVideoPath,
+              startSec: mStart,
+              endSec: mEnd,
+              outputPath: path.join(subWork, `delta_${side}_raw.mp4`),
+            });
+            const sliceProbe = await probeMedia(rawSlice);
+            const actualDur = Number(sliceProbe.durationSec.toFixed(3));
+
+            const polishedWav = path.join(subWork, "voice_polished.wav");
+            await extractAndPolishVoice(rawSlice, polishedWav);
+            this.update(
+              job,
+              {
+                stage: `Transkrip & Framing ${label}`,
+                progress: Math.round(pBase + pSpan * 0.25),
+              },
+              `Menjalankan STT & pelacakan wajah hanya pada segmen ${label} (${actualDur.toFixed(1)}s)...`
+            );
+
+            const transcript = await transcribeAudio({
+              inputAudioOrVideo: polishedWav,
+              workDir: subWork,
+              brand,
+              onLog: (m) => this.update(job, {}, `[${label}] ${m}`),
+            });
+            const framing = await analyzeFraming({
+              videoPath: rawSlice,
+              workDir: subWork,
+              useVision: true,
+            });
+            let cameraShots: TimelineEDL["cameraShots"] = [];
+            if (framing.sourceAspect === "16:9") {
+              cameraShots = await detectAndTrackCameraShots({
+                videoPath: rawSlice,
+                fallbackX: framing.faceCenterX,
+                fallbackY: framing.faceCenterY,
+                workDir: subWork,
+              });
+            }
+
+            this.update(
+              job,
+              {
+                stage: `AI Director ${label}`,
+                progress: Math.round(pBase + pSpan * 0.45),
+              },
+              `Menyusun subtitle & motion graphics lanjutan khusus untuk ${label}...`
+            );
+
+            const deltaTl = await directTimeline({
+              projectId: `${opts.projectId}_${side}`,
+              talkingHeadUrl: rawSlice,
+              durationSec: actualDur,
+              transcript,
+              framing,
+              brand,
+              brollClips: [],
+              styleMode: prev.styleMode,
+              editingStyle: prev.editingStyle,
+              variationSeed: prev.variationSeed,
+              variantSlot: prev.variantSlot,
+              skipOpeningHook: true, // NEVER inject a fake title hook on an extension delta!
+              outputWidth: prev.width,
+              outputHeight: prev.height,
+            });
+            deltaTl.cameraShots = cameraShots;
+            deltaTl.watermark = prev.watermark;
+            deltaTl.captionOffsetX = prev.captionOffsetX;
+            deltaTl.captionOffsetY = prev.captionOffsetY;
+
+            let renderedPath: string | undefined;
+            if (opts.renderNow !== false) {
+              this.update(
+                job,
+                {
+                  stage: `Render Delta ${label} (${actualDur.toFixed(1)}s)`,
+                  progress: Math.round(pBase + pSpan * 0.55),
+                },
+                `Merender HANYA bagian ${label} (${actualDur.toFixed(1)}s) tanpa menyentuh video lama...`
+              );
+              renderedPath = await renderFinalReel({
+                timeline: deltaTl,
+                brand,
+                workDir: subWork,
+                outputMp4Path: path.join(subWork, `delta_${side}_rendered.mp4`),
+                exportOptions: { format: "mp4", codec: "libx264", crf: opts.exportOptions?.crf ?? 18 },
+                onProgress: (pct) => {
+                  this.update(job, {
+                    stage: `Render Delta ${label} (${pct}%)`,
+                    progress: Math.round(pBase + pSpan * (0.55 + (pct / 100) * 0.42)),
+                  });
+                },
+              });
+            }
+
+            return { rawPath: rawSlice, renderedPath, timeline: deltaTl, actualDur };
+          };
+
+          const deltaCount = (hasLeftDelta ? 1 : 0) + (hasRightDelta ? 1 : 0);
+          const spanEach = deltaCount > 0 ? Math.floor(68 / deltaCount) : 0;
+          let cursorP = 14;
+
+          const headPart = hasLeftDelta
+            ? await buildDeltaPart("head", startSec, prevWin.startSec, cursorP, spanEach)
+            : null;
+          if (hasLeftDelta) cursorP += spanEach;
+
+          const tailPart = hasRightDelta
+            ? await buildDeltaPart("tail", prevWin.endSec, endSec, cursorP, spanEach)
+            : null;
+
+          // Prepare preserved middle core from existing roughcut & existing final MP4 (ZERO re-render!)
+          const coreCutStart = Math.max(0, overlapStart - prevWin.startSec);
+          const coreCutEnd = Math.min(prev.durationSec, overlapEnd - prevWin.startSec);
+          const needsCoreCut =
+            coreCutStart > 0.05 || coreCutEnd < prev.durationSec - 0.05;
+
+          const coreRawPath = needsCoreCut
+            ? await trimVideoWindow({
+                inputVideoPath: roughCutPath,
+                startSec: coreCutStart,
+                endSec: coreCutEnd,
+                outputPath: path.join(deltaRoot, "core_raw.mp4"),
+              })
+            : roughCutPath;
+          const coreRawProbe = await probeMedia(coreRawPath);
+          const coreActualDur = Number(coreRawProbe.durationSec.toFixed(3));
+
+          let coreRenderedPath = existingPreview?.fullPath;
+          if (opts.renderNow !== false && coreRenderedPath && needsCoreCut) {
+            coreRenderedPath = await trimVideoWindow({
+              inputVideoPath: coreRenderedPath,
+              startSec: coreCutStart,
+              endSec: coreCutEnd,
+              outputPath: path.join(deltaRoot, "core_rendered.mp4"),
+            });
+          }
+
+          // Helper to seamlessly concatenate video parts with normalized codec/fps/audio
+          const concatNormalized = async (
+            parts: string[],
+            outPath: string,
+            targetW: number,
+            targetH: number,
+            fps: number,
+            crf: number
+          ) => {
+            if (parts.length === 1) {
+              if (path.resolve(parts[0]) !== path.resolve(outPath)) {
+                fs.copyFileSync(parts[0], outPath);
+              }
+              return;
+            }
+            const args: string[] = [];
+            for (const p of parts) {
+              args.push("-i", p);
+            }
+            const filterChains: string[] = [];
+            const concatInputs: string[] = [];
+            for (let i = 0; i < parts.length; i++) {
+              filterChains.push(
+                `[${i}:v]scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p[v${i}]`
+              );
+              filterChains.push(
+                `[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo[a${i}]`
+              );
+              concatInputs.push(`[v${i}][a${i}]`);
+            }
+            filterChains.push(
+              `${concatInputs.join("")}concat=n=${parts.length}:v=1:a=1[outv][outa]`
+            );
+            args.push(
+              "-filter_complex",
+              filterChains.join(";"),
+              "-map",
+              "[outv]",
+              "-map",
+              "[outa]",
+              "-c:v",
+              "libx264",
+              "-preset",
+              "fast",
+              "-crf",
+              String(crf),
+              "-c:a",
+              "aac",
+              "-b:a",
+              "192k",
+              "-movflags",
+              "+faststart",
+              outPath
+            );
+            await runFfmpeg(args);
+          };
+
+          this.update(
+            job,
+            { stage: "Menyatukan Video Lama + Tambahan", progress: 86 },
+            "Menyambung video final lama yang sudah jadi dengan segmen tambahan secara mulus..."
+          );
+
+          const replaceFileWithRetry = async (
+            srcPath: string,
+            destPath: string
+          ): Promise<boolean> => {
+            for (let attempt = 0; attempt < 6; attempt++) {
+              try {
+                fs.renameSync(srcPath, destPath);
+                return true;
+              } catch {
+                try {
+                  fs.copyFileSync(srcPath, destPath);
+                  fs.rmSync(srcPath, { force: true });
+                  return true;
+                } catch {
+                  await new Promise((r) => setTimeout(r, 300));
+                }
+              }
+            }
+            return false;
+          };
+
+          // 1. Stitch unified roughcut.mp4 (Windows EPERM-proof: falls back cleanly to versioned filename!)
+          const rawParts = [
+            headPart?.rawPath,
+            coreRawPath,
+            tailPart?.rawPath,
+          ].filter((p): p is string => Boolean(p));
+          const roughProbe = await probeMedia(roughCutPath);
+          const nextRoughTmp = path.join(workDir, `roughcut_v${Date.now()}.mp4`);
+          await concatNormalized(
+            rawParts,
+            nextRoughTmp,
+            roughProbe.width || 1920,
+            roughProbe.height || 1080,
+            Math.round(roughProbe.fps || 30),
+            18
+          );
+          const replacedRough = await replaceFileWithRetry(nextRoughTmp, roughCutPath);
+          const finalRoughCutPath = replacedRough ? roughCutPath : nextRoughTmp;
+
+          // 2. Stitch unified final MP4 (100% preserving original rendered core!)
+          if (opts.renderNow !== false && coreRenderedPath && existingPreview) {
+            const finalParts = [
+              headPart?.renderedPath,
+              coreRenderedPath,
+              tailPart?.renderedPath,
+            ].filter((p): p is string => Boolean(p));
+            const nextFinalTmp = path.join(deltaRoot, `final_merged_${Date.now()}.mp4`);
+            await concatNormalized(
+              finalParts,
+              nextFinalTmp,
+              prev.width || 1080,
+              prev.height || 1920,
+              prev.fps || 30,
+              opts.exportOptions?.crf ?? 18
+            );
+            const replacedFinal = await replaceFileWithRetry(
+              nextFinalTmp,
+              existingPreview.fullPath
+            );
+            if (!replacedFinal) {
+              throw new Error(
+                `Tidak bisa menimpa "${path.basename(existingPreview.fullPath)}" karena sedang dibuka/dikunci pemutar video lain.`
+              );
+            }
+          }
+
+          // 3. Merge timelines seamlessly: [head (0..headDur), preservedCore (headDur..headDur+coreDur), tail (...)]
+          const headDur = headPart?.actualDur ?? 0;
+          const tailDur = tailPart?.actualDur ?? 0;
+          const totalDur = Number((headDur + coreActualDur + tailDur).toFixed(3));
+          const r3 = (v: number) => Number(Math.max(0, Math.min(totalDur, v)).toFixed(3));
+
+          const shiftCore = (t: number) => r3(headDur + (t - coreCutStart));
+          const shiftTail = (t: number) => r3(headDur + coreActualDur + t);
+
+          const coreScenes = prev.scenes
+            .filter((s) => s.endSec > coreCutStart + 0.05 && s.startSec < coreCutEnd - 0.05)
+            .map((s) => ({
+              ...s,
+              startSec: shiftCore(Math.max(coreCutStart, s.startSec)),
+              endSec: shiftCore(Math.min(coreCutEnd, s.endSec)),
+            }))
+            .filter((s) => s.endSec - s.startSec >= 0.15);
+
+          const mergedScenes = [
+            ...(headPart?.timeline.scenes ?? []).map((s, i) => ({
+              ...s,
+              id: `scene-head-${i + 1}`,
+              startSec: r3(s.startSec),
+              endSec: r3(Math.min(headDur, s.endSec)),
+            })),
+            ...coreScenes,
+            ...(tailPart?.timeline.scenes ?? []).map((s, i) => ({
+              ...s,
+              id: `scene-tail-${i + 1}`,
+              startSec: shiftTail(s.startSec),
+              endSec: shiftTail(s.endSec),
+            })),
+          ].map((s, idx) => ({ ...s, id: `scene-${idx + 1}` }));
+          if (mergedScenes.length > 0) {
+            mergedScenes[0].startSec = 0;
+            mergedScenes[mergedScenes.length - 1].endSec = totalDur;
+          }
+
+          const coreCaptions = prev.captions
+            .filter((c) => c.endSec > coreCutStart + 0.05 && c.startSec < coreCutEnd - 0.05)
+            .map((c) => {
+              const words = c.words
+                .filter((w) => w.endSec > coreCutStart + 0.02 && w.startSec < coreCutEnd - 0.02)
+                .map((w) => {
+                  const ws = shiftCore(Math.max(coreCutStart, w.startSec));
+                  const we = Math.max(ws + 0.04, shiftCore(Math.min(coreCutEnd, w.endSec)));
+                  return { ...w, startSec: ws, endSec: we };
+                });
+              return {
+                ...c,
+                startSec: words.length > 0 ? words[0].startSec : shiftCore(c.startSec),
+                endSec: words.length > 0 ? words[words.length - 1].endSec : shiftCore(c.endSec),
+                words,
+              };
+            })
+            .filter((c) => c.words.length > 0);
+
+          const mergedCaptions = [
+            ...(headPart?.timeline.captions ?? []).map((c) => ({
+              ...c,
+              startSec: r3(c.startSec),
+              endSec: r3(c.endSec),
+              words: c.words.map((w) => ({
+                ...w,
+                startSec: r3(w.startSec),
+                endSec: r3(w.endSec),
+              })),
+            })),
+            ...coreCaptions,
+            ...(tailPart?.timeline.captions ?? []).map((c) => ({
+              ...c,
+              startSec: shiftTail(c.startSec),
+              endSec: shiftTail(c.endSec),
+              words: c.words.map((w) => ({
+                ...w,
+                startSec: shiftTail(w.startSec),
+                endSec: shiftTail(w.endSec),
+              })),
+            })),
+          ].map((c, idx) => ({ ...c, id: `cap-${idx + 1}` }));
+
+          const coreGraphics = prev.graphics
+            .filter((g) => g.endSec > coreCutStart + 0.15 && g.startSec < coreCutEnd - 0.15)
+            .map((g) => ({
+              ...g,
+              startSec: shiftCore(Math.max(coreCutStart, g.startSec)),
+              endSec: shiftCore(Math.min(coreCutEnd, g.endSec)),
+            }))
+            .filter((g) => g.endSec - g.startSec >= 0.5);
+
+          const mergedGraphics = [
+            ...(headPart?.timeline.graphics ?? []).map((g) => ({
+              ...g,
+              startSec: r3(g.startSec),
+              endSec: r3(g.endSec),
+            })),
+            ...coreGraphics,
+            ...(tailPart?.timeline.graphics ?? []).map((g) => ({
+              ...g,
+              startSec: shiftTail(g.startSec),
+              endSec: shiftTail(g.endSec),
+            })),
+          ].map((g, idx) => ({ ...g, id: `g-${idx + 1}` }));
+
+          const coreShots = (prev.cameraShots ?? [])
+            .filter((sh) => sh.endSec > coreCutStart + 0.05 && sh.startSec < coreCutEnd - 0.05)
+            .map((sh) => ({
+              ...sh,
+              startSec: shiftCore(Math.max(coreCutStart, sh.startSec)),
+              endSec: shiftCore(Math.min(coreCutEnd, sh.endSec)),
+            }));
+
+          const mergedShots = [
+            ...(headPart?.timeline.cameraShots ?? []).map((sh) => ({
+              ...sh,
+              startSec: r3(sh.startSec),
+              endSec: r3(sh.endSec),
+            })),
+            ...coreShots,
+            ...(tailPart?.timeline.cameraShots ?? []).map((sh) => ({
+              ...sh,
+              startSec: shiftTail(sh.startSec),
+              endSec: shiftTail(sh.endSec),
+            })),
+          ].map((sh, idx) => ({ ...sh, id: `shot-${idx + 1}` }));
+
+          const mergedSfx = buildSfxEventsFromTimeline(mergedScenes, mergedGraphics);
+          const mergedTimeline = TimelineEDLSchema.parse({
+            ...prev,
+            durationSec: totalDur,
+            source: {
+              ...prev.source,
+              talkingHeadUrl: finalRoughCutPath,
+            },
+            sourceWindow: {
+              startSec: Number(startSec.toFixed(2)),
+              endSec: Number(endSec.toFixed(2)),
+              masterDurationSec: Number(masterProbe.durationSec.toFixed(2)),
+              masterVideoPath,
+            },
+            scenes: mergedScenes,
+            captions: mergedCaptions,
+            graphics: mergedGraphics,
+            cameraShots: mergedShots,
+            sfxEvents: mergedSfx,
+          });
+          fs.writeFileSync(timelinePath, JSON.stringify(mergedTimeline, null, 2));
+
+          // Clean temporary delta workspace
+          try {
+            fs.rmSync(deltaRoot, { recursive: true, force: true });
+          } catch {
+            // ignore cleanup errors
+          }
+
+          this.update(
+            job,
+            {
+              status: "completed",
+              stage:
+                opts.renderNow === false
+                  ? "Durasi Diperbarui (Delta-Only)"
+                  : "Tambahan Durasi Selesai Dirender & Disambung",
+              progress: 100,
+            },
+            `Selesai! Bagian video lama (${overlapSec.toFixed(1)}s) dipertahankan 100% utuh, hanya bagian baru yang dirender & disambung menjadi ${totalDur.toFixed(1)}s.`
+          );
+          return;
+        }
 
         this.update(
           job,
@@ -1069,6 +1648,8 @@ class JobManager extends EventEmitter {
 
         timeline.brandId = brand.id;
         timeline.outputFileName = `${outputStem}.${expExt}`;
+        const guardedTimeline = enforceTimelineEntitlements(timeline);
+        Object.assign(timeline, guardedTimeline);
         if (!timeline.sfxEvents || timeline.sfxEvents.length === 0) {
           timeline.sfxEvents = buildSfxEventsFromTimeline(
             timeline.scenes,

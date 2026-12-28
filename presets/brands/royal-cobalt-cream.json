@@ -1,0 +1,44 @@
+{
+  "id": "royal-cobalt-cream",
+  "name": "Royal Cobalt Cream Editorial",
+  "creatorHandle": "",
+  "seriesBadge": "",
+  "description": "Estetika beauty & personal brand premium dengan kanvas krem sampanye bertekstur plester halus, tipografi serif biru kobalt tegas, bingkai 1px bertitik, oval coretan tangan, bintang emas ✦, dan kartu cutaway krem penuh.",
+  "register": "calm",
+  "intensity": "minimal",
+  "layoutArchitecture": "royal-cobalt",
+  "surfaceStyle": "paper-grain",
+  "colors": {
+    "canvasBg": "#E6DFD3",
+    "canvasPattern": "rgba(20, 50, 138, 0.05)",
+    "surface": "#EFE9DF",
+    "surfaceBorder": "rgba(20, 50, 138, 0.18)",
+    "textPrimary": "#14328A",
+    "textMuted": "#4B5D8F",
+    "accent": "#D4A843",
+    "accentSoft": "rgba(212, 168, 67, 0.22)",
+    "accentText": "#14328A",
+    "captionText": "#FFFFFF",
+    "captionHighlight": "#93C5FD",
+    "captionStroke": "rgba(14, 30, 84, 0.88)"
+  },
+  "typography": {
+    "displayFont": "DM Sans",
+    "serifFont": "Playfair Display",
+    "captionScale": 0.96,
+    "captionTreatment": "clean-stroke"
+  },
+  "frameStyle": {
+    "cornerRadius": 14,
+    "talkingHeadShadow": false,
+    "splitRatioTop": 0.45
+  },
+  "audio": {
+    "bgmMood": "calm",
+    "bgmDuckDb": -24,
+    "sfxGainDb": -13,
+    "silenceThresholdMs": 440,
+    "silenceDb": -38
+  },
+  "glossary": []
+}

@@ -1,26 +1,37 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
+  Copy,
   FolderOpen,
   Globe,
   KeyRound,
+  LogOut,
   Moon,
   Music,
+  RefreshCw,
   RotateCcw,
   Save,
+  ShieldCheck,
   Sliders,
   Sun,
   Upload,
   Volume2,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import { apiJson, type AssetsInventory, type SettingsState } from "../types";
+import {
+  apiJson,
+  type AssetsInventory,
+  type LicenseStatus,
+  type SettingsState,
+} from "../types";
 
 export const SettingsAssetsView: React.FC<{
   settings: SettingsState | null;
+  licenseStatus?: LicenseStatus | null;
   isActive: boolean;
   onRefresh: () => Promise<void>;
-}> = ({ settings, isActive, onRefresh }) => {
+  onLicenseChanged?: (next: LicenseStatus) => void;
+}> = ({ settings, licenseStatus, isActive, onRefresh, onLicenseChanged }) => {
   const { t, bi, lang, setLang, theme, setTheme } = useI18n();
 
   const [geminiKey, setGeminiKey] = useState("");
@@ -47,6 +58,109 @@ export const SettingsAssetsView: React.FC<{
   const [uploadBucket, setUploadBucket] = useState("soft_pop");
   const [assetMsg, setAssetMsg] = useState<string | null>(null);
   const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const [copiedHwid, setCopiedHwid] = useState(false);
+  const [showSwitchKey, setShowSwitchKey] = useState(false);
+  const [newLicenseKey, setNewLicenseKey] = useState("");
+  const [licenseBusy, setLicenseBusy] = useState(false);
+  const [licenseMsg, setLicenseMsg] = useState<string | null>(null);
+  const [licenseErr, setLicenseErr] = useState<string | null>(null);
+
+  const handleCopyHwid = async () => {
+    if (!licenseStatus?.hwid) return;
+    try {
+      await navigator.clipboard.writeText(licenseStatus.hwid);
+      setCopiedHwid(true);
+      setTimeout(() => setCopiedHwid(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSwitchLicenseKey = async () => {
+    const cleaned = newLicenseKey.trim();
+    if (!cleaned) return;
+    setLicenseBusy(true);
+    setLicenseErr(null);
+    setLicenseMsg(null);
+    try {
+      const res = await apiJson<{ ok: boolean; status: LicenseStatus }>(
+        "/api/license/activate",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: cleaned }),
+        }
+      );
+      if (res.status.licensed) {
+        onLicenseChanged?.(res.status);
+        setNewLicenseKey("");
+        setShowSwitchKey(false);
+        setLicenseMsg(
+          bi("License Key berhasil diperbarui!", "License Key updated!")
+        );
+      }
+    } catch (err) {
+      setLicenseErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLicenseBusy(false);
+    }
+  };
+
+  const handleSyncLicense = async () => {
+    setLicenseBusy(true);
+    setLicenseErr(null);
+    setLicenseMsg(null);
+    try {
+      const res = await apiJson<{
+        synced: boolean;
+        upgraded?: boolean;
+        revoked?: boolean;
+        status: LicenseStatus;
+        message?: string;
+      }>("/api/license/sync", { method: "POST" });
+      if (res.status) {
+        onLicenseChanged?.(res.status);
+      }
+      if (res.revoked) {
+        setLicenseErr(res.message ?? bi("Lisensi telah dinonaktifkan.", "License was revoked."));
+      } else if (res.synced) {
+        setLicenseMsg(
+          res.message ??
+            bi("Status lisensi berhasil disinkronkan.", "License status synced.")
+        );
+      } else {
+        setLicenseMsg(
+          res.message ??
+            bi("Status lisensi sudah terbaru.", "License status is up to date.")
+        );
+      }
+    } catch (err) {
+      setLicenseErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLicenseBusy(false);
+    }
+  };
+
+  const handleDeactivateLicense = async () => {
+    const ok = window.confirm(
+      bi(
+        "Nonaktifkan lisensi di komputer ini? Anda harus memasukkan License Key lagi untuk membuka aplikasi.",
+        "Deactivate license on this PC? You will need to enter a License Key again to unlock the app."
+      )
+    );
+    if (!ok) return;
+    setLicenseBusy(true);
+    try {
+      const res = await apiJson<{ ok: boolean; status: LicenseStatus }>(
+        "/api/license/deactivate",
+        { method: "POST" }
+      );
+      onLicenseChanged?.(res.status);
+    } finally {
+      setLicenseBusy(false);
+    }
+  };
 
   const stopAuditionAudio = () => {
     if (auditionAudioRef.current) {
@@ -216,6 +330,170 @@ export const SettingsAssetsView: React.FC<{
           <p className="page-subtitle">{t("settingsSubtitle")}</p>
         </div>
       </div>
+
+      {/* LICENSE & HARDWARE ID CARD (hidden while pre-1.0.0 open beta flag is off) */}
+      {licenseStatus && licenseStatus.licensingEnabled !== false && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+              marginBottom: 14,
+            }}
+          >
+            <h2 className="card-title" style={{ marginBottom: 0 }}>
+              <ShieldCheck size={16} />{" "}
+              {bi("Lisensi & Proteksi Perangkat (HWID)", "License & Device Protection (HWID)")}
+            </h2>
+            {licenseStatus.license && (
+              <span className="badge ok">
+                {licenseStatus.license.tier} •{" "}
+                {licenseStatus.license.expiresAt
+                  ? `${licenseStatus.license.daysRemaining ?? 0} ${bi("hari tersisa", "days left")}`
+                  : "LIFETIME"}
+              </span>
+            )}
+          </div>
+
+          <div className="grid-even" style={{ marginBottom: 12 }}>
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 9,
+                background: "var(--surface-2)",
+                border: "1px solid var(--border)",
+                fontSize: 12.5,
+                lineHeight: 1.65,
+              }}
+            >
+              <div>
+                <span style={{ color: "var(--muted)" }}>{bi("Pemilik:", "Licensed to:")} </span>
+                <strong>{licenseStatus.license?.name ?? "-"}</strong>
+              </div>
+              <div>
+                <span style={{ color: "var(--muted)" }}>ID: </span>
+                <code>{licenseStatus.license?.id ?? "-"}</code>{" "}
+                <span style={{ color: "var(--muted)", marginLeft: 8 }}>Key: </span>
+                <code>{licenseStatus.license?.keyPreview ?? "-"}</code>
+              </div>
+              <div>
+                <span style={{ color: "var(--muted)" }}>{bi("Kunci Perangkat:", "Device Lock:")} </span>
+                <span>
+                  {licenseStatus.license?.hwidBound
+                    ? bi("Terkunci khusus PC ini (HWID Bound)", "Locked to this PC (HWID Bound)")
+                    : bi("Lisensi Fleksibel (ANY HWID)", "Flexible License (ANY HWID)")}
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 9,
+                background: "var(--surface-2)",
+                border: "1px solid var(--border)",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 4 }}>
+                  {bi("Device ID (HWID) PC Ini:", "This PC's Device ID (HWID):")}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <code
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: "var(--accent)",
+                      letterSpacing: "0.05em",
+                    }}
+                  >
+                    {licenseStatus.hwid}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleCopyHwid}
+                  >
+                    {copiedHwid ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedHwid ? bi("Disalin", "Copied") : bi("Salin", "Copy")}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={licenseBusy}
+                  onClick={handleSyncLicense}
+                  title={bi(
+                    "Cek apakah admin sudah meng-upgrade paket lisensi Anda tanpa perlu ganti key",
+                    "Check if your license tier has been upgraded without changing your key"
+                  )}
+                >
+                  <RefreshCw size={12} />{" "}
+                  {bi("Cek Upgrade", "Check Upgrade")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setShowSwitchKey((v) => !v)}
+                >
+                  <KeyRound size={12} />{" "}
+                  {bi("Ganti License Key", "Switch License Key")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  disabled={licenseBusy}
+                  onClick={handleDeactivateLicense}
+                >
+                  <LogOut size={12} />{" "}
+                  {bi("Nonaktifkan", "Deactivate")}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {showSwitchKey && (
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <input
+                className="input"
+                value={newLicenseKey}
+                onChange={(e) => setNewLicenseKey(e.target.value)}
+                placeholder="AES-4K9M-8P2X-7R1Q"
+                style={{ flex: 1, fontFamily: "var(--font-mono, monospace)", fontSize: 12 }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={licenseBusy}
+                onClick={handleSwitchLicenseKey}
+              >
+                <Check size={13} /> {bi("Terapkan", "Apply")}
+              </button>
+            </div>
+          )}
+
+          {licenseMsg && (
+            <div className="banner-ok" style={{ marginTop: 10 }}>
+              {licenseMsg}
+            </div>
+          )}
+          {licenseErr && (
+            <div className="banner-err" style={{ marginTop: 10 }}>
+              {licenseErr}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TOP FULL-WIDTH CARD: Appearance (Dark/Light), Language (ID/EN), and Output Folder */}
       <div className="card" style={{ marginBottom: 20 }}>

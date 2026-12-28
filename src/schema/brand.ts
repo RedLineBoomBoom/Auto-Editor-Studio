@@ -39,6 +39,10 @@ export const LayoutArchitectureSchema = z.enum([
   "lime-kinetic",
   "saas-studio",
   "apple-keynote",
+  "amber-noir",
+  "quiet-luxury",
+  "kinetic-lime",
+  "royal-cobalt",
 ]);
 
 export const DisplayFontSchema = z.enum([

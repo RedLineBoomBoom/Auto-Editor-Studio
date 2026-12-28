@@ -824,6 +824,7 @@ export async function directTimeline(opts: {
   variationSeed?: number;
   variantSlot?: number;
   clipTitle?: string;
+  skipOpeningHook?: boolean;
   outputWidth?: number;
   outputHeight?: number;
 }): Promise<TimelineEDL> {
@@ -860,8 +861,12 @@ export async function directTimeline(opts: {
       ? opts.variantSlot % pacingMoods.length
       : Math.floor(variationSeed / 7) % pacingMoods.length;
 
-  const generativeBrief =
-    styleMode === "generative"
+  const generativeBrief = opts.skipOpeningHook
+    ? `\nCONTINUATION EXTENSION SEGMENT RULE:
+- This short segment will be seamlessly appended/prepended onto an EXISTING finished video.
+- DO NOT create an opening title hook or introductory title card!
+- Focus on clean continuation captions, natural talking-head framing, and subtle tasteful supporting graphics ONLY if the spoken content clearly introduces a strong new point.`
+    : styleMode === "generative"
       ? `\nGenerative Variation Seed #${variationSeed}${opts.variantSlot !== undefined ? ` • Batch Variant Slot #${opts.variantSlot + 1}` : ""} (Editing Style: ${editingStyle}):
 - Creative Opening & Structure Direction: ${hookPatterns[recipeIdx]}
 - Rhythmic Pacing Flavor: ${pacingMoods[pacingIdx]}
@@ -1000,13 +1005,16 @@ Return the structured JSON director plan now.`;
     opts.durationSec,
     opts.brand.intensity
   );
-  // Guarantee EVERY video opens with a crisp 3.0-second title hook (0.1s – 3.1s)
-  const graphics = ensureOpeningTitleHook(
-    rawGraphics,
-    opts.durationSec,
-    opts.clipTitle,
-    opts.transcript.fullText
-  );
+  // Guarantee EVERY video opens with a crisp 3.0-second title hook (0.1s – 3.1s),
+  // EXCEPT continuation extension deltas seamlessly stitched onto an already-finished video!
+  const graphics = opts.skipOpeningHook
+    ? rawGraphics
+    : ensureOpeningTitleHook(
+        rawGraphics,
+        opts.durationSec,
+        opts.clipTitle,
+        opts.transcript.fullText
+      );
   // Guarantee zero empty editorial-split canvas voids!
   let scenes = alignSplitScenesToGraphics(rawScenes, graphics, opts.durationSec);
 
