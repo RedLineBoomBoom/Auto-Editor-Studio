@@ -12,6 +12,7 @@ import {
   TimelineEDLSchema,
   type BatchDiversityMode,
   type EditingStyle,
+  type FramingMode,
   type StyleMode,
   type TimelineEDL,
 } from "../schema/timeline.js";
@@ -145,6 +146,7 @@ class JobManager extends EventEmitter {
     exportOptions?: Partial<ExportOptions>;
     styleMode?: StyleMode;
     editingStyle?: EditingStyle;
+    framingMode?: FramingMode;
     variationSeed?: number;
     variantSlot?: number;
     enableTextBehindSubject?: boolean;
@@ -156,7 +158,7 @@ class JobManager extends EventEmitter {
       { generateAutoBRollClips },
       { indexBRollFolder },
       { buildSfxEventsFromTimeline, directTimeline },
-      { analyzeFraming, detectAndTrackCameraShots },
+      { analyzeFraming, detectAndTrackCameraShots, detectGamingFacecam },
       { renderFinalReel },
       { performRoughCut },
       { transcribeAudio },
@@ -306,18 +308,55 @@ class JobManager extends EventEmitter {
       skipImageGen: opts.skipImages,
     });
 
+    const activeFramingMode: FramingMode = opts.framingMode ?? "auto";
+    timeline.framingMode = activeFramingMode;
+
     if (framing.sourceAspect === "16:9" || framing.sourceAspect === "other") {
-      this.update(
-        job,
-        { progress: pct(0.66) },
-        `${clipLabel}Mendeteksi potongan kamera & mengunci auto-center wajah per shot...`
-      );
-      timeline.cameraShots = await detectAndTrackCameraShots({
-        videoPath: roughCut.roughCutVideoPath,
-        fallbackX: framing.faceCenterX,
-        fallbackY: framing.faceCenterY,
-        workDir,
-      });
+      // Detect streamer facecam box automatically for Gaming modes (or Auto detection)
+      if (
+        activeFramingMode === "auto" ||
+        activeFramingMode === "gaming-full-pip" ||
+        activeFramingMode === "gaming-split"
+      ) {
+        this.update(
+          job,
+          { progress: pct(0.64) },
+          `${clipLabel}AI Vision memeriksa layout gameplay & kotak facecam streamer...`
+        );
+        const fc = await detectGamingFacecam({
+          videoPath: roughCut.roughCutVideoPath,
+          workDir,
+          forceDetect:
+            activeFramingMode === "gaming-full-pip" ||
+            activeFramingMode === "gaming-split",
+        });
+        if (fc.hasGamingFacecam) {
+          timeline.source.hasGamingFacecam = true;
+        }
+        if (fc.facecamBox) {
+          timeline.source.facecamBox = fc.facecamBox;
+          this.update(
+            job,
+            {},
+            `${clipLabel}Facecam terdeteksi di ${fc.facecamBox.corner} (x=${Math.round(fc.facecamBox.x * 100)}%, y=${Math.round(fc.facecamBox.y * 100)}%, ${Math.round(fc.facecamBox.w * 100)}%×${Math.round(fc.facecamBox.h * 100)}%).`
+          );
+        }
+      }
+
+      if (activeFramingMode !== "full-no-crop") {
+        this.update(
+          job,
+          { progress: pct(0.66) },
+          `${clipLabel}Mendeteksi potongan kamera & melacak wajah / pembicara aktif per shot...`
+        );
+        timeline.cameraShots = await detectAndTrackCameraShots({
+          videoPath: roughCut.roughCutVideoPath,
+          fallbackX: framing.faceCenterX,
+          fallbackY: framing.faceCenterY,
+          workDir,
+          activeSpeakerTracking: activeFramingMode === "auto-active-speaker",
+        });
+      }
     }
 
     if (opts.clipTitle) {
@@ -400,25 +439,33 @@ class JobManager extends EventEmitter {
       `${clipLabel}EDL siap: ${timeline.scenes.length} scene, ${timeline.graphics.length} grafis, ${timeline.sfxEvents.length} SFX.`
     );
 
-    // Stage 5: Visual QA
+    // Stage 5: Visual QA (non-fatal: never abort render if QA inspection hits a transient error)
     if (!opts.skipQa) {
       this.update(
         job,
         { stage: `${clipLabel}5/6 Visual QA Self-Critique`, progress: pct(0.76) },
         `${clipLabel}Merender sample keyframe & inspeksi Visual QA...`
       );
-      const qa = await runVisualQa({ timeline, brand, qaDir });
-      timeline = qa.timeline;
-      timeline.sfxEvents = buildSfxEventsFromTimeline(
-        timeline.scenes,
-        timeline.graphics
-      );
-      fs.writeFileSync(timelinePath, JSON.stringify(timeline, null, 2));
-      for (const issue of qa.report) {
+      try {
+        const qa = await runVisualQa({ timeline, brand, qaDir });
+        timeline = qa.timeline;
+        timeline.sfxEvents = buildSfxEventsFromTimeline(
+          timeline.scenes,
+          timeline.graphics
+        );
+        fs.writeFileSync(timelinePath, JSON.stringify(timeline, null, 2));
+        for (const issue of qa.report) {
+          this.update(
+            job,
+            {},
+            `${clipLabel}QA [${issue.severity.toUpperCase()} @ ${issue.timeSec.toFixed(1)}s]: ${issue.summary}${issue.fixApplied ? ` -> ${issue.fixApplied}` : ""}`
+          );
+        }
+      } catch (qaErr) {
         this.update(
           job,
           {},
-          `${clipLabel}QA [${issue.severity.toUpperCase()} @ ${issue.timeSec.toFixed(1)}s]: ${issue.summary}${issue.fixApplied ? ` -> ${issue.fixApplied}` : ""}`
+          `${clipLabel}Peringatan Visual QA dilewati (${qaErr instanceof Error ? qaErr.message : String(qaErr)}) — melanjutkan langsung ke Stage 6 Render Final.`
         );
       }
     }
@@ -490,6 +537,7 @@ class JobManager extends EventEmitter {
     exportOptions?: Partial<ExportOptions>;
     styleMode?: StyleMode;
     editingStyle?: EditingStyle;
+    framingMode?: FramingMode;
     variationSeed?: number;
     batchDiversity?: BatchDiversityMode;
     enableTextBehindSubject?: boolean;
@@ -823,6 +871,7 @@ class JobManager extends EventEmitter {
                 exportOptions: opts.exportOptions,
                 styleMode: plan.styleMode,
                 editingStyle: plan.editingStyle,
+                framingMode: opts.framingMode,
                 variationSeed: plan.variationSeed,
                 variantSlot: plan.variantSlot,
                 enableTextBehindSubject: opts.enableTextBehindSubject,
@@ -957,6 +1006,7 @@ class JobManager extends EventEmitter {
           exportOptions: opts.exportOptions,
           styleMode: opts.styleMode,
           editingStyle: opts.editingStyle,
+          framingMode: opts.framingMode,
           variationSeed: baseSeed,
           enableTextBehindSubject: opts.enableTextBehindSubject,
         });

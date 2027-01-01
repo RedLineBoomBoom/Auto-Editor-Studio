@@ -12,9 +12,11 @@ import { BrandKitSchema } from "../schema/brand.js";
 import { ExportOptionsSchema } from "../schema/export.js";
 import {
   ASPECT_RATIO_DIMENSIONS,
+  FramingModeSchema,
   TimelineEDLSchema,
   type BatchDiversityMode,
   type EditingStyle,
+  type FramingMode,
   type OutputAspectRatio,
 } from "../schema/timeline.js";
 import {
@@ -228,7 +230,7 @@ const upload = multer({
 // HEALTH, LICENSE & SETTINGS
 // =========================================================================
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, version: "0.4.0" });
+  res.json({ ok: true, version: "0.5.0" });
 });
 
 app.get("/api/license/status", (_req, res) => {
@@ -1523,6 +1525,13 @@ app.post(
       const { width: outputWidth, height: outputHeight } =
         ASPECT_RATIO_DIMENSIONS[aspectRatio];
 
+      const parsedFraming = FramingModeSchema.safeParse(
+        String(req.body.framingMode ?? "auto")
+      );
+      const framingMode: FramingMode = parsedFraming.success
+        ? parsedFraming.data
+        : "auto";
+
       const job = jobManager.startFullPipeline({
         projectId,
         brandId,
@@ -1556,6 +1565,7 @@ app.post(
         exportOptions,
         styleMode,
         editingStyle,
+        framingMode,
         variationSeed,
         batchDiversity,
         enableTextBehindSubject:

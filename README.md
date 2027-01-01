@@ -2,13 +2,13 @@
 
 <img src="assets/app-icon.png" alt="Auto Editor Studio" width="84" />
 
-# Auto Editor Studio `v0.4.0`
+# Auto Editor Studio `v0.5.0`
 
 **100% AI-Agent-Automated Native Windows Desktop Video Editor for Editorial Short-Form & Multi-Ratio Content**
 
-Turn raw talking-head footage — or any YouTube link — into polished, high-retention `9:16`, `4:5`, `1:1`, or `16:9` videos with local **AI Text Behind Subject** depth masking, automated highlight extraction, multi-speaker auto-split framing, Vision-verified contextual AI B-roll, 18 Brand Kits across 14 editorial architectures, word-level mixed typography subtitles, micro-SFX mastering, and a real-time multi-lane NLE Timeline Editor.
+Turn raw talking-head, podcast, or gaming footage — or any YouTube link — into polished, high-retention `9:16`, `4:5`, `1:1`, or `16:9` videos with **8 Smart AI Reframing Modes** (active-speaker tracking, automatic streamer facecam PiP & split, 2-person podcast split, zero-crop letterbox), local **AI Text Behind Subject** depth masking, automated highlight extraction, Vision-verified contextual AI B-roll, 18 Brand Kits across 14 editorial architectures, word-level mixed typography subtitles, micro-SFX mastering, and a real-time multi-lane NLE Timeline Editor.
 
-[![Version](https://img.shields.io/badge/version-v0.4.0-e67e45.svg)](#)
+[![Version](https://img.shields.io/badge/version-v0.5.0-e67e45.svg)](#)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#download--install-windows-10--11)
 [![License](https://img.shields.io/badge/license-Proprietary-6ce3b1.svg)](LICENSE)
 
@@ -16,35 +16,39 @@ Turn raw talking-head footage — or any YouTube link — into polished, high-re
 
 ---
 
-## What's New in `v0.4.0`
+## What's New in `v0.5.0`
 
+- **8 Smart AI Reframing Modes (Podcast, Gaming, Monologue & Full-Frame Layouts):**
+  - Added a complete **Smart Framing AI engine** (`src/pipeline/framing.ts`, `src/remotion/components/VideoStage.tsx`) with 8 selectable modes tailored for every creator format:
+    1. **Auto (`auto`)** — Automatically detects single speaker, 2-speaker podcast, or gaming facecam and picks the best framing per shot.
+    2. **Auto — Ikut yang Ngomong (`auto-active-speaker`)** — Per-shot **Active-Speaker Tracking** that focuses dynamically on whoever is currently speaking.
+    3. **Auto — Tumpuk 2 Orang (`auto-stack-2`)** — Automatically stacks 2 detected speakers vertically whenever a multi-speaker shot appears.
+    4. **Full 1 Orang (`full-1-person`)** — Locks onto a single speaker with smooth face-centered vertical framing.
+    5. **Gaming Full + Facecam Pojok (`gaming-full-pip`)** — Full-bleed vertical gameplay with an aspect-preserving corner **streamer facecam PiP** card automatically cropped from the 16:9 source.
+    6. **Gaming Split Atas-Bawah (`gaming-split`)** — Dedicated top-bottom split layout placing the streamer's facecam cleanly on top and wide gameplay on the bottom.
+    7. **Podcast 2 Orang Atas-Bawah (`podcast-2-split`)** — Dedicated vertical stacked split-screen framing for 2-person podcasts and interviews.
+    8. **Full Tanpa Crop (`full-no-crop`)** — Displays the entire uncropped 16:9 frame over an ambient blurred background (zero horizontal cropping).
+- **Automatic AI Streamer Facecam Detection & Live Framing Controls:**
+  - Added `detectGamingFacecam()` using Gemini Vision to automatically detect streamer facecam corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`) and exact normalized coordinates `(x, y, w, h)` with distortion-free aspect-preserving crop math.
+  - Added a visual **2×4 Smart Framing Mode** selector directly in Step 1 of the **Create Wizard** (`CreateView.tsx`).
+  - Added a live **Smart Framing Mode switcher** and interactive **Facecam X / Y / Width / Height calibration sliders** inside the **Timeline Editor Clip Inspector** (`ClipInspector.tsx`) so you can tweak framing or adjust facecam boxes in real time before final export.
+- **Remotion Bundler & AI Pipeline Stability Fixes:**
+  - **Fixed `ENOENT: ... remotion-webpack-bundle-*\zap.js.map` Render Crash:** Added `sanitizeBundleSourceMapComments()` and a singleton `bundleInFlight` lock in `src/pipeline/renderer.ts` so stray third-party `//# sourceMappingURL=...` directives (e.g., `lucide-react`'s `zap.js.map`) never trigger synchronous `ENOENT` crashes in `@remotion/renderer`.
+  - **Resilient Gemini Structured JSON Auto-Repair & Retry:** Upgraded `extractJsonFromText()` and `generateStructuredJson()` in `src/utils/gemini.ts` to automatically repair common LLM JSON syntax flaws (trailing commas, stray JS comments, raw newlines inside strings) and automatically retry/fallback across models instead of aborting a clip.
+  - **Non-Fatal Visual QA Fallback:** Stage 5 Visual QA is now safely isolated in `src/server/jobs.ts` so transient QA errors log a warning and proceed cleanly to Stage 6 Final Render without discarding completed rough-cut, B-roll, EDL, and AI Subject Masking work.
+
+<details>
+<summary>Previous Release Highlights (v0.4.0, v0.3.0 & v0.2.0)</summary>
+
+### `v0.4.0`
 - **AI Text Behind Subject (3-Layer Local Depth Masking — Zero Cloud Cost):**
   - Integrated **Robust Video Matting (`rvm_mobilenetv3_fp32.onnx`)** locally via ONNX Runtime (`src/pipeline/subjectMask.ts`), generating temporally smooth, flicker-free transparent foreground cutouts (**VP9 Alpha `yuva420p`**) at near real-time speed.
   - Composites talking-head footage in **4 precision layers** (Background Video → Behind-Subject Kinetic Text/Graphics → Pixel-Locked Transparent Speaker Foreground → Front Script/Cutaway Accents) so headlines, amber light-leaks, sketched ovals, and neon blobs genuinely pass **behind the speaker's head and shoulders** in both **Live Preview** and **Final Render MP4**.
-  - Includes an optional **`AI Text Behind Subject`** toggle in the Create Wizard (auto-enabled for the 4 new Depth Editorial styles, toggleable off anytime for maximum speed on low-spec PCs).
 - **4 New Original Depth Editorial Brand Kits & Architectures (18 Brand Kits / 14 Architectures Total):**
-  - **Amber Noir Light-Leak (`amber-noir`):** Vertical amber glass light-leak bands, 1px architectural blueprint grid + crosshairs, stacked opacity-contrast kinetic typography (`Newsreader` italic + `Inter` heavy all-caps) behind the speaker, and crisp white exposure-flash scene transitions.
-  - **Quiet-Luxury Plum Editorial (`quiet-luxury`):** Alabaster paneled aesthetic with overlapping Didone serif (`Playfair Display`), glowing golden 4-point sparkle period (`✦`), rotating 1px vector motifs (anchor-dot bounding frame, animated hand-drawn sketchy oval, floating `◇ ◇ ◇` diamonds), and serene full-bleed wall cutaway cards.
-  - **Kinetic Lime Collage (`kinetic-lime`):** Giant tall condensed neon-lime lettering (`Oswald`) + floating organic lime blobs **behind** the speaker paired with crisp white handwritten script (`Dancing Script`) **in front**, plus clean white-canvas 3D globe cutaways with curved circular-path SVG text and sweeping 3D lime ribbons.
-  - **Royal Cobalt Cream Editorial (`royal-cobalt`):** Warm champagne plaster cream canvas with royal cobalt bold/italic serif, golden sparkle (`✦`), minimalist 1px motifs, and full-bleed textured cream typography cutaway cards.
-  - **Newest-First Brand Kit Ordering & 4-Mode Interactive Previews:** Brand Kits now sort chronologically from **newest-added at the top** (with custom user Brand Kits always #1) and display dedicated 4-scene interactive previews in the **Brand Kits** tab.
-- **Pro-Grade NLE Timeline Editor Upgrades:**
-  - **Universal Smart Split (`Ctrl+B` / `S`):** Slice **Subtitles**, **Motion Graphics**, or **Scenes** cleanly at the playhead (splits only the selected clip if playhead is inside it, or splits all crossing tracks in one Undo step), plus quick Split buttons in the **Clip Inspector** and **Live Subtitle Editor**.
-  - **Centered Playhead Auto-Follow (`Ikuti Jarum`):** Automatically glides the timeline during playback so the playhead stays dead-center once it reaches mid-viewport.
-  - **Click-to-Preview & Frame-Locked Playback Sync:** Clicking any clip jumps preview directly to that frame; persistent `<OffthreadVideo>` mounting and unified audio/video decoding keep preview frames 100% locked to the timeline across B-roll and split transitions.
-  - **Magnetic Clip Snapping (`Snap` + Cyan Guide):** Snap edges cleanly to playhead and adjacent clips across all tracks (hold `Alt` to bypass temporarily).
-  - **Free-Positionable Watermarks & Direct Drag-and-Drop Subtitles:** Drag text/logo watermarks and subtitles freely anywhere on the live 1:1 monitor with center snap guides and X/Y sliders.
-- **Delta-Only Incremental Extend & Fast FFmpeg Trim:**
-  - **Fast Trim:** Shortening a clip in **Projects & Results** trims the existing `final.mp4` directly via FFmpeg (~2s, 0% Remotion re-render) while keeping original edit quality intact.
-  - **Incremental Extend:** Extending a clip's head or tail from the master source preserves the already-rendered middle core 100% untouched and only transcribes, directs, and renders the newly added seconds before stitching seamlessly.
-  - Added smooth 60fps quadratic pressure edge auto-expand while dragging timeline handles and Windows file-lock safe swaps.
-- **Upgraded Live Subtitle Editor (`Projects & Results`):**
-  - Added **50-step Undo / Redo (`Ctrl+Z` / `Ctrl+Y`)** and per-row **Split (`Ctrl+B`)** so deleted or edited subtitles are always recoverable.
-  - Added **whisper-smooth 60fps damped teleprompter Auto-Scroll** (zero jarring jumps, respects manual scrolling, keeps tracking while editing).
-  - Calibrated subtitle-to-video sync (30fps frame-aligned cuts + `+0.08s` Whisper onset alignment + 1-click **`Sync -0.2s / -0.1s / +0.1s / +0.2s`** nudge toolbar) and automatic 2-way sync into **Timeline Editor**.
-
-<details>
-<summary>Previous Release Highlights (v0.3.0 & v0.2.0)</summary>
+  - **Amber Noir Light-Leak (`amber-noir`)**, **Quiet-Luxury Plum Editorial (`quiet-luxury`)**, **Kinetic Lime Collage (`kinetic-lime`)**, and **Royal Cobalt Cream Editorial (`royal-cobalt`)**, plus newest-first Brand Kit sorting and 4-mode interactive previews.
+- **Pro-Grade NLE Timeline Editor & Live Subtitle Upgrades:**
+  - Universal Smart Split (`Ctrl+B` / `S`), Centered Playhead Auto-Follow (`Ikuti Jarum`), Click-to-Preview & Frame-Locked Playback Sync, Magnetic Clip Snapping, Free-Positionable Watermarks & Direct Drag-and-Drop Subtitles.
+  - Delta-Only Incremental Extend & Fast FFmpeg Trim, 50-step Subtitle Undo/Redo, 60fps damped teleprompter Auto-Scroll, and 1-click subtitle sync nudge.
 
 ### `v0.3.0`
 - **Dynamic Multi-Lane Anti-Overlap Timelines:** Greedy visual interval packing across Graphics, Subtitles, Scenes, and SFX tracks with manual `+` / `−` lane buttons and vertical drag-and-drop.
@@ -103,7 +107,7 @@ Built as a lightweight **native Windows desktop application** (C# WinForms + Mic
 ### Option 1: One-Click Windows Setup Wizard (Recommended)
 
 1. Download **`Auto-Editor-Studio-Setup.exe`** from GitHub Releases:
-   - [**Download Auto-Editor-Studio-Setup.exe (Latest Release — v0.4.0)**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases/latest/download/Auto-Editor-Studio-Setup.exe)
+   - [**Download Auto-Editor-Studio-Setup.exe (Latest Release — v0.5.0)**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases/latest/download/Auto-Editor-Studio-Setup.exe)
    - Or browse all release files on the [**Releases Page**](https://github.com/RedLineBoomBoom/Auto-Editor-Studio/releases).
 2. Double-click **`Auto-Editor-Studio-Setup.exe`** and click **Install**.
 3. The installer will automatically:

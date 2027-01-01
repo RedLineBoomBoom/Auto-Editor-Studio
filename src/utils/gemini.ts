@@ -15,31 +15,149 @@ export function createGeminiClient(apiVersion?: "v1" | "v1beta"): GoogleGenAI {
   });
 }
 
+/**
+ * Safely repair common minor LLM JSON syntax flaws (trailing commas, stray JS comments,
+ * or raw newlines/tabs inside JSON strings) without corrupting valid string payloads.
+ */
+function repairCommonJsonIssues(input: string): string {
+  // 1. Escape raw control characters (newlines/tabs) inside double-quoted strings,
+  //    and strip JS-style // and /* */ comments outside strings.
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    const next = input[i + 1];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        out += ch;
+        continue;
+      }
+      if (ch === "\n") {
+        out += "\\n";
+        continue;
+      }
+      if (ch === "\r") {
+        out += "\\r";
+        continue;
+      }
+      if (ch === "\t") {
+        out += "\\t";
+        continue;
+      }
+      out += ch;
+    } else {
+      if (ch === '"') {
+        inString = true;
+        out += ch;
+        continue;
+      }
+      // Strip // line comment outside string
+      if (ch === "/" && next === "/") {
+        while (i < input.length && input[i] !== "\n") i++;
+        out += "\n";
+        continue;
+      }
+      // Strip /* ... */ block comment outside string
+      if (ch === "/" && next === "*") {
+        i += 2;
+        while (i < input.length && !(input[i] === "*" && input[i + 1] === "/")) i++;
+        i++;
+        continue;
+      }
+      out += ch;
+    }
+  }
+
+  // 2. Remove trailing commas before `}` or `]` outside strings
+  let finalOut = "";
+  inString = false;
+  escaped = false;
+  for (let i = 0; i < out.length; i++) {
+    const ch = out[i];
+    if (inString) {
+      if (escaped) {
+        finalOut += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        finalOut += ch;
+        escaped = true;
+      } else {
+        if (ch === '"') inString = false;
+        finalOut += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      finalOut += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < out.length && /\s/.test(out[j])) j++;
+      if (out[j] === "}" || out[j] === "]") {
+        // Drop trailing comma
+        continue;
+      }
+    }
+    finalOut += ch;
+  }
+  return finalOut;
+}
+
 export function extractJsonFromText(raw: string): unknown {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    // Fallback: locate outermost JSON object or array
-    const firstObj = candidate.indexOf("{");
-    const lastObj = candidate.lastIndexOf("}");
-    const firstArr = candidate.indexOf("[");
-    const lastArr = candidate.lastIndexOf("]");
 
-    if (
-      firstObj !== -1 &&
-      lastObj > firstObj &&
-      (firstArr === -1 || firstObj < firstArr)
-    ) {
-      return JSON.parse(candidate.slice(firstObj, lastObj + 1));
+  const tryParse = (str: string): { ok: true; value: unknown } | { ok: false; err: unknown } => {
+    try {
+      return { ok: true, value: JSON.parse(str) };
+    } catch (err) {
+      try {
+        return { ok: true, value: JSON.parse(repairCommonJsonIssues(str)) };
+      } catch {
+        return { ok: false, err };
+      }
     }
-    if (firstArr !== -1 && lastArr > firstArr) {
-      return JSON.parse(candidate.slice(firstArr, lastArr + 1));
-    }
-    throw new Error(`Failed to parse JSON from model response:\n${trimmed.slice(0, 500)}`);
+  };
+
+  const direct = tryParse(candidate);
+  if (direct.ok) return direct.value;
+
+  // Fallback: locate outermost JSON object or array
+  const firstObj = candidate.indexOf("{");
+  const lastObj = candidate.lastIndexOf("}");
+  const firstArr = candidate.indexOf("[");
+  const lastArr = candidate.lastIndexOf("]");
+
+  if (
+    firstObj !== -1 &&
+    lastObj > firstObj &&
+    (firstArr === -1 || firstObj < firstArr)
+  ) {
+    const res = tryParse(candidate.slice(firstObj, lastObj + 1));
+    if (res.ok) return res.value;
+    throw res.err;
   }
+  if (firstArr !== -1 && lastArr > firstArr) {
+    const res = tryParse(candidate.slice(firstArr, lastArr + 1));
+    if (res.ok) return res.value;
+    throw res.err;
+  }
+  throw new Error(`Failed to parse JSON from model response:\n${trimmed.slice(0, 500)}`);
 }
 
 const FALLBACK_MODELS = [
@@ -87,35 +205,57 @@ export async function generateStructuredJson<T>(opts: {
 
   let lastErr: unknown;
   for (const model of candidateModels) {
-    try {
-      const interaction = await client.interactions.create({
-        model,
-        system_instruction: `${opts.systemInstruction}\n\nCRITICAL: Respond with ONLY valid raw JSON. Do not include markdown prose outside the JSON.`,
-        input: inputParts.length === 1 ? opts.prompt : (inputParts as never),
-        store: false,
-      });
+    for (let jsonAttempt = 0; jsonAttempt < 2; jsonAttempt++) {
+      try {
+        const strictSuffix =
+          jsonAttempt === 0
+            ? "CRITICAL: Respond with ONLY valid raw JSON (RFC 8259 strict, double-quoted property names, NO trailing commas, NO comments, NO markdown prose outside the JSON)."
+            : "CRITICAL RETRY: Your previous output had a JSON syntax error. Output STRICT valid RFC 8259 JSON ONLY. Every property name MUST be double-quoted, NO trailing commas, NO unescaped newlines inside strings, NO prose.";
+        const interaction = await client.interactions.create({
+          model,
+          system_instruction: `${opts.systemInstruction}\n\n${strictSuffix}`,
+          input: inputParts.length === 1 ? opts.prompt : (inputParts as never),
+          store: false,
+        });
 
-      const text = interaction.output_text ?? "";
-      if (!text.trim()) {
-        throw new Error(`Gemini (${model}) returned empty text response.`);
-      }
+        const text = interaction.output_text ?? "";
+        if (!text.trim()) {
+          throw new Error(`Gemini (${model}) returned empty text response.`);
+        }
 
-      const parsed = extractJsonFromText(text);
-      return opts.parse(parsed);
-    } catch (err) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isQuota =
-        msg.includes("429") ||
-        msg.includes("Rate limit") ||
-        msg.includes("RESOURCE_EXHAUSTED") ||
-        msg.includes("quota");
-      if (isQuota) {
-        modelCooldownUntil.set(model, Date.now() + 5 * 60_000);
-        console.warn(`[gemini] ${model} hit 429 quota, cooling down 5m and trying next model...`);
-        continue;
+        const parsed = extractJsonFromText(text);
+        return opts.parse(parsed);
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isQuota =
+          msg.includes("429") ||
+          msg.includes("Rate limit") ||
+          msg.includes("RESOURCE_EXHAUSTED") ||
+          msg.includes("quota");
+        if (isQuota) {
+          modelCooldownUntil.set(model, Date.now() + 5 * 60_000);
+          console.warn(`[gemini] ${model} hit 429 quota, cooling down 5m and trying next model...`);
+          break; // try next model
+        }
+        const isJsonSyntax =
+          err instanceof SyntaxError ||
+          msg.includes("JSON") ||
+          msg.includes("Unexpected token") ||
+          msg.includes("Expected double-quoted") ||
+          msg.includes("Expected ',' or '}'") ||
+          msg.includes("Unterminated string") ||
+          msg.includes("empty text response");
+        if (isJsonSyntax && jsonAttempt === 0) {
+          console.warn(`[gemini] ${model} returned malformed JSON (${msg.slice(0, 90)}), retrying once...`);
+          continue;
+        }
+        if (isJsonSyntax) {
+          console.warn(`[gemini] ${model} failed JSON twice, trying next model...`);
+          break; // try next fallback model
+        }
+        throw err;
       }
-      throw err;
     }
   }
 

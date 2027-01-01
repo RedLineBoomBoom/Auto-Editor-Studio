@@ -162,44 +162,92 @@ function rewriteTimelineMediaUrls(
 }
 
 let cachedBundleLocation: string | null = null;
+let bundleInFlight: Promise<string> | null = null;
+
+/**
+ * `@remotion/renderer` scans `bundle.js` for the LAST `//# sourceMappingURL=...`
+ * comment and synchronously calls `fs.readFileSync(path.join(bundleDir, sm))`.
+ * If `devtool: false` or a stripped release bundle omits `.map` files while a
+ * dependency (e.g. `lucide-react`'s `zap.js`) still contains `//# sourceMappingURL=zap.js.map`,
+ * Remotion throws a synchronous ENOENT crash before rendering even starts.
+ *
+ * This sanitizer removes any `sourceMappingURL` directive whose target `.map` file
+ * does not exist in `bundleDir`, preventing the ENOENT crash in both dev and protected builds.
+ */
+function sanitizeBundleSourceMapComments(bundleDir: string): void {
+  const bundleJsPath = path.join(bundleDir, "bundle.js");
+  if (!fs.existsSync(bundleJsPath)) return;
+  try {
+    const content = fs.readFileSync(bundleJsPath, "utf-8");
+    const smRegex = /^[ \t]*\/\/[#@][ \t]?sourceMappingURL=([^\s'"]+)\s*$/gm;
+    let needsWrite = false;
+    const cleaned = content.replace(smRegex, (fullMatch, target: string) => {
+      if (target.startsWith("data:")) return fullMatch;
+      const resolvedMap = path.join(bundleDir, target);
+      if (fs.existsSync(resolvedMap)) {
+        return fullMatch;
+      }
+      needsWrite = true;
+      return "";
+    });
+    if (needsWrite) {
+      fs.writeFileSync(bundleJsPath, cleaned, "utf-8");
+    }
+  } catch {
+    // Non-fatal: continue with existing bundle
+  }
+}
 
 export async function getRemotionBundle(): Promise<string> {
   if (cachedBundleLocation && fs.existsSync(cachedBundleLocation)) {
     return cachedBundleLocation;
   }
-
-  const prebuiltDir = path.join(ROOT_DIR, "dist", "remotion-bundle");
-  const entryPoint = path.join(ROOT_DIR, "src", "remotion", "index.ts");
-  const hasPrebuilt = fs.existsSync(path.join(prebuiltDir, "index.html"));
-  const hasSource = fs.existsSync(entryPoint);
-
-  // In protected/distributed releases (no src/remotion/) or when prebuilt bundle is explicitly enabled,
-  // serve the pre-compiled source-map-free Remotion bundle directly.
-  if (
-    hasPrebuilt &&
-    (!hasSource || process.env.AUTO_EDITOR_USE_PREBUILT_REMOTION === "1")
-  ) {
-    cachedBundleLocation = prebuiltDir;
-    return cachedBundleLocation;
+  if (bundleInFlight) {
+    return bundleInFlight;
   }
 
-  const { bundle } = await import("@remotion/bundler");
-  cachedBundleLocation = await bundle({
-    entryPoint,
-    webpackOverride: (config) => ({
-      ...config,
-      devtool: false,
-      resolve: {
-        ...config.resolve,
-        extensionAlias: {
-          ".js": [".ts", ".tsx", ".js"],
-          ".jsx": [".tsx", ".jsx"],
+  bundleInFlight = (async () => {
+    const prebuiltDir = path.join(ROOT_DIR, "dist", "remotion-bundle");
+    const entryPoint = path.join(ROOT_DIR, "src", "remotion", "index.ts");
+    const hasPrebuilt = fs.existsSync(path.join(prebuiltDir, "index.html"));
+    const hasSource = fs.existsSync(entryPoint);
+
+    // In protected/distributed releases (no src/remotion/) or when prebuilt bundle is explicitly enabled,
+    // serve the pre-compiled source-map-free Remotion bundle directly.
+    if (
+      hasPrebuilt &&
+      (!hasSource || process.env.AUTO_EDITOR_USE_PREBUILT_REMOTION === "1")
+    ) {
+      sanitizeBundleSourceMapComments(prebuiltDir);
+      cachedBundleLocation = prebuiltDir;
+      return cachedBundleLocation;
+    }
+
+    const { bundle } = await import("@remotion/bundler");
+    const outDir = await bundle({
+      entryPoint,
+      webpackOverride: (config) => ({
+        ...config,
+        resolve: {
+          ...config.resolve,
+          extensionAlias: {
+            ".js": [".ts", ".tsx", ".js"],
+            ".jsx": [".tsx", ".jsx"],
+          },
         },
-      },
-    }),
-    onProgress: () => undefined,
-  });
-  return cachedBundleLocation;
+      }),
+      onProgress: () => undefined,
+    });
+    sanitizeBundleSourceMapComments(outDir);
+    cachedBundleLocation = outDir;
+    return cachedBundleLocation;
+  })();
+
+  try {
+    return await bundleInFlight;
+  } finally {
+    bundleInFlight = null;
+  }
 }
 
 /**

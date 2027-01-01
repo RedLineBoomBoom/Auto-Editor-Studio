@@ -10,6 +10,8 @@ import {
 } from "remotion";
 import type { BrandKit } from "../../schema/brand.js";
 import type {
+  FacecamBox,
+  FramingMode,
   GraphicOverlay,
   SceneSegment,
   TimelineEDL,
@@ -25,6 +27,39 @@ import {
   DepthForegroundAccentLayer,
 } from "./BehindSubjectDepthLayer.js";
 import { CanvasBackdrop } from "./CanvasBackdrop.js";
+
+/**
+ * Aspect-preserving sub-rectangle cover math for cropping a normalized streamer webcam
+ * box { x, y, w, h } from a 16:9 source video cleanly into any PiP or Split panel
+ * without stretching the face or exposing black edges.
+ */
+function computeSubRectCoverStyle(
+  box: FacecamBox,
+  destW: number,
+  destH: number,
+  srcRatio = 16 / 9
+): React.CSSProperties {
+  const safeW = Math.max(0.08, Math.min(1, box.w));
+  const safeH = Math.max(0.08, Math.min(1, box.h));
+  const vW = Math.max(destW / safeW, (destH * srcRatio) / safeH);
+  const vH = vW / srcRatio;
+  const cx = (box.x + safeW / 2) * vW;
+  const cy = (box.y + safeH / 2) * vH;
+  const rawLeft = destW / 2 - cx;
+  const rawTop = destH / 2 - cy;
+  const left = Math.max(destW - vW, Math.min(0, rawLeft));
+  const top = Math.max(destH - vH, Math.min(0, rawTop));
+  return {
+    position: "absolute",
+    left: Math.round(left),
+    top: Math.round(top),
+    width: Math.round(vW),
+    height: Math.round(vH),
+    maxWidth: "none",
+    maxHeight: "none",
+    objectFit: "fill",
+  };
+}
 
 /**
  * Exact CSS object-position X% math so a normalized face coordinate (focusX in 0..1)
@@ -189,14 +224,34 @@ export const VideoStage: React.FC<{
 
   // Per-shot real camera-cut face centering (highest priority), falling back to scene/source focus
   const nowSec = frame / fps;
+  const framingMode: FramingMode = timeline.framingMode ?? "auto";
   const activeShot = timeline.cameraShots?.find(
     (sh) => nowSec >= sh.startSec && nowSec < sh.endSec
   );
 
+  // In "auto-active-speaker", explicitly lock to the active speaker's face coordinates in this shot
+  const activeSpeakerCoord =
+    activeShot?.speakers && activeShot.speakers.length > 0
+      ? activeShot.speakers[
+          Math.min(
+            activeShot.speakers.length - 1,
+            Math.max(0, activeShot.activeSpeakerIndex ?? 0)
+          )
+        ]
+      : null;
+
   const targetFocusX =
-    activeScene.focusX ?? activeShot?.focusX ?? timeline.source.faceCenterX;
+    activeScene.focusX ??
+    (framingMode === "auto-active-speaker" && activeSpeakerCoord
+      ? activeSpeakerCoord.focusX
+      : activeShot?.focusX) ??
+    timeline.source.faceCenterX;
   const targetFocusY =
-    activeScene.focusY ?? activeShot?.focusY ?? timeline.source.faceCenterY;
+    activeScene.focusY ??
+    (framingMode === "auto-active-speaker" && activeSpeakerCoord
+      ? activeSpeakerCoord.focusY
+      : activeShot?.focusY) ??
+    timeline.source.faceCenterY;
   const prevFocusX = prevScene?.focusX ?? targetFocusX;
   const prevFocusY = prevScene?.focusY ?? targetFocusY;
 
@@ -527,69 +582,164 @@ export const VideoStage: React.FC<{
             IS the persistent primary video while secondary panel(s) stay pre-synced underneath. */}
       {(() => {
         const hideTalkingHead = isBroll || hasFullMathActive;
-        const multiSpeakers =
+
+        // Resolve active Smart Framing Mode (8 modes!)
+        const isGamingFullPip =
           !hideTalkingHead &&
           !isLandscape &&
-          timeline.source.sourceAspect === "16:9" &&
-          splitMorph < 0.25 &&
-          activeShot?.speakers &&
-          activeShot.speakers.length >= 2
-            ? activeShot.speakers.slice(0, 3)
-            : null;
+          framingMode === "gaming-full-pip";
+        const isGamingSplit =
+          !hideTalkingHead &&
+          !isLandscape &&
+          (framingMode === "gaming-split" ||
+            (framingMode === "auto" &&
+              Boolean(timeline.source.hasGamingFacecam && timeline.source.facecamBox)));
+        const isFullNoCrop = !hideTalkingHead && framingMode === "full-no-crop";
+
+        const defaultFacecam: FacecamBox = timeline.source.facecamBox ?? {
+          x: 0.02,
+          y: 0.62,
+          w: 0.24,
+          h: 0.34,
+          corner: "bottom-left",
+        };
+
+        // Multi-speaker stacking rules per framingMode:
+        // - "full-1-person" & "auto-active-speaker": NEVER stack (always 100% single active speaker)
+        // - "podcast-2-split": ALWAYS stack 2 panels (Top = Left speaker, Bottom = Right speaker)
+        // - "auto" & "auto-stack-2": auto-stack when >=2 speakers share a 16:9 shot
+        const canStackMulti =
+          !hideTalkingHead &&
+          !isLandscape &&
+          !isGamingFullPip &&
+          !isGamingSplit &&
+          !isFullNoCrop &&
+          framingMode !== "full-1-person" &&
+          framingMode !== "auto-active-speaker";
+
+        const rawMultiSpeakers =
+          canStackMulti && framingMode === "podcast-2-split"
+            ? activeShot?.speakers && activeShot.speakers.length >= 2
+              ? activeShot.speakers.slice(0, 2)
+              : [
+                  activeShot?.speakers?.[0] ?? { focusX: 0.27, focusY: 0.34 },
+                  { focusX: 0.73, focusY: 0.34 },
+                ]
+            : canStackMulti &&
+                timeline.source.sourceAspect === "16:9" &&
+                splitMorph < 0.25 &&
+                activeShot?.speakers &&
+                activeShot.speakers.length >= 2
+              ? activeShot.speakers.slice(0, framingMode === "auto-stack-2" ? 2 : 3)
+              : null;
+
+        const multiSpeakers = rawMultiSpeakers;
         const isMultiActive = Boolean(multiSpeakers && multiSpeakers.length >= 2);
         const panelCount = isMultiActive ? multiSpeakers!.length : 1;
         const panelH = Math.ceil(compH / panelCount);
         const multiOpacity = isMultiActive
-          ? Math.max(0, Math.min(1, 1 - splitMorph * 4))
+          ? framingMode === "podcast-2-split"
+            ? 1
+            : Math.max(0, Math.min(1, 1 - splitMorph * 4))
           : 0;
 
         // Determine max speakers in clip so preview can keep secondary decoder pre-synced without remounting
         const maxSpeakersInClip =
-          !isLandscape && timeline.source.sourceAspect === "16:9"
-            ? Math.min(
-                3,
-                (timeline.cameraShots ?? []).reduce(
-                  (mx, sh) => Math.max(mx, sh.speakers?.length ?? 1),
-                  1
+          !isLandscape && framingMode === "podcast-2-split"
+            ? 2
+            : !isLandscape && timeline.source.sourceAspect === "16:9"
+              ? Math.min(
+                  3,
+                  (timeline.cameraShots ?? []).reduce(
+                    (mx, sh) => Math.max(mx, sh.speakers?.length ?? 1),
+                    1
+                  )
                 )
-              )
-            : 1;
+              : 1;
 
-        // Primary video (Panel 0 when multi-speaker split is active, or morphed single box otherwise)
+        // Primary video (Panel 0 when multi-speaker split is active, gameplay bottom in gaming-split, or morphed box)
         const primaryVisible = !hideTalkingHead;
         const mountPrimary = !isRendering || primaryVisible;
 
+        const gamingTopH = Math.round(compH * 0.34);
+        const gamingBottomH = compH - gamingTopH;
+        // Shift gameplay crop gently away from the webcam corner so gameplay center shines
+        const gameplayPosX =
+          defaultFacecam.x < 0.35
+            ? 60
+            : defaultFacecam.x + defaultFacecam.w > 0.65
+              ? 40
+              : 50;
+
         const p0PosX = isMultiActive
           ? computeDeadCenterObjectPosX(multiSpeakers![0].focusX, "16:9", compW, panelH)
-          : objPosX;
+          : isGamingSplit || isGamingFullPip
+            ? gameplayPosX
+            : objPosX;
         const p0PosY = isMultiActive
           ? Math.round(Math.max(0.16, Math.min(0.62, multiSpeakers![0].focusY)) * 100)
-          : objPosY;
-        const p0Scale = isMultiActive ? Number((scale * 1.16).toFixed(4)) : Number(scale.toFixed(4));
+          : isGamingSplit || isGamingFullPip
+            ? 50
+            : objPosY;
+        const p0Scale = isMultiActive
+          ? Number((scale * 1.16).toFixed(4))
+          : isFullNoCrop
+            ? 1
+            : Number(scale.toFixed(4));
 
-        const primaryStyle: React.CSSProperties = isMultiActive
+        const primaryStyle: React.CSSProperties = isFullNoCrop
           ? {
               position: "absolute",
-              left: 0,
-              top: 0,
-              width: compW,
-              height: panelH,
-              borderRadius: 0,
+              inset: 0,
               overflow: "hidden",
               zIndex: 1,
-              opacity: multiOpacity,
               border: "none",
               boxShadow: "none",
             }
-          : {
-              position: "absolute",
-              left: boxLeft,
-              top: boxTop,
-              width: boxWidth,
-              height: boxHeight,
-              borderRadius: isDomeStyle ? undefined : boxRadius,
-              borderTopLeftRadius: isDomeStyle ? boxRadius : undefined,
-              borderTopRightRadius: isDomeStyle ? boxRadius : undefined,
+          : isGamingSplit
+            ? {
+                position: "absolute",
+                left: 0,
+                top: gamingTopH,
+                width: compW,
+                height: gamingBottomH,
+                overflow: "hidden",
+                zIndex: 1,
+                borderTop: `3px solid ${brand.colors.accent}`,
+                boxShadow: "0 -6px 20px rgba(0,0,0,0.45)",
+              }
+            : isGamingFullPip
+              ? {
+                  position: "absolute",
+                  inset: 0,
+                  overflow: "hidden",
+                  zIndex: 1,
+                  border: "none",
+                  boxShadow: "none",
+                }
+              : isMultiActive
+                ? {
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: compW,
+                    height: panelH,
+                    borderRadius: 0,
+                    overflow: "hidden",
+                    zIndex: 1,
+                    opacity: multiOpacity,
+                    border: "none",
+                    boxShadow: "none",
+                  }
+                : {
+                    position: "absolute",
+                    left: boxLeft,
+                    top: boxTop,
+                    width: boxWidth,
+                    height: boxHeight,
+                    borderRadius: isDomeStyle ? undefined : boxRadius,
+                    borderTopLeftRadius: isDomeStyle ? boxRadius : undefined,
+                    borderTopRightRadius: isDomeStyle ? boxRadius : undefined,
               overflow: "hidden",
               zIndex: isMotionCanvas && splitMorph > 0.4 ? 12 : 1,
               transform:
@@ -641,27 +791,129 @@ export const VideoStage: React.FC<{
 
         const isDepthStyle = isDepthEditorialStyle(effectiveStyle);
         const hasSubjectMask = Boolean(
-          timeline.source.subjectForegroundUrl && !isMultiActive
+          timeline.source.subjectForegroundUrl &&
+            !isMultiActive &&
+            !isGamingSplit &&
+            !isGamingFullPip &&
+            !isFullNoCrop
         );
+
+        const pipW = Math.round(compW * 0.34);
+        const pipH = Math.round(compW * 0.31);
+        const pipOnLeft =
+          defaultFacecam.corner === "top-left" ||
+          defaultFacecam.corner === "bottom-left";
+        const pipBoxStyle: React.CSSProperties = {
+          position: "absolute",
+          top: SAFE_ZONE.top + 18,
+          left: pipOnLeft ? 34 : undefined,
+          right: pipOnLeft ? undefined : 34,
+          width: pipW,
+          height: pipH,
+          borderRadius: 22,
+          overflow: "hidden",
+          zIndex: 10,
+          border: `3.5px solid ${brand.colors.accent}`,
+          boxShadow: "0 18px 42px rgba(0,0,0,0.58)",
+          backgroundColor: "#0a0c10",
+        };
 
         return (
           <>
-            {mountPrimary && timeline.source.talkingHeadUrl && (
-              <div key="primary-talking-head" style={primaryStyle}>
-                {/* LAYER 1: Full Talking-Head Background Video */}
+            {/* Ambient Blurred Video Fill behind "Full tanpa crop" (100% uncropped letterbox) */}
+            {isFullNoCrop && timeline.source.talkingHeadUrl && (
+              <AbsoluteFill
+                style={{
+                  overflow: "hidden",
+                  zIndex: 0,
+                  pointerEvents: "none",
+                }}
+              >
                 <OffthreadVideo
                   src={timeline.source.talkingHeadUrl}
-                  muted={!usePrimaryVideoAudio}
+                  muted
                   style={{
                     width: "100%",
                     height: "100%",
                     objectFit: "cover",
-                    objectPosition: `${p0PosX}% ${p0PosY}%`,
-                    transform: `scale(${p0Scale})`,
-                    transformOrigin: `${p0PosX}% ${p0PosY}%`,
-                    position: "relative",
-                    zIndex: 1,
+                    filter: "blur(30px) brightness(0.46) saturate(1.18)",
+                    transform: "scale(1.14)",
                   }}
+                />
+              </AbsoluteFill>
+            )}
+
+            {/* Top Streamer Facecam Panel in "Gaming split atas-bawah" */}
+            {isGamingSplit && timeline.source.talkingHeadUrl && (
+              <div
+                key="gaming-facecam-top"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: compW,
+                  height: gamingTopH,
+                  overflow: "hidden",
+                  zIndex: 2,
+                  backgroundColor: "#090b0f",
+                }}
+              >
+                <OffthreadVideo
+                  src={timeline.source.talkingHeadUrl}
+                  muted
+                  style={computeSubRectCoverStyle(
+                    defaultFacecam,
+                    compW,
+                    gamingTopH,
+                    timeline.source.sourceAspect === "16:9" ? 16 / 9 : 1
+                  )}
+                />
+              </div>
+            )}
+
+            {/* Floating Streamer Facecam PiP in "Gaming full + facecam pojok" */}
+            {isGamingFullPip && timeline.source.talkingHeadUrl && (
+              <div key="gaming-facecam-pip" style={pipBoxStyle}>
+                <OffthreadVideo
+                  src={timeline.source.talkingHeadUrl}
+                  muted
+                  style={computeSubRectCoverStyle(
+                    defaultFacecam,
+                    pipW,
+                    pipH,
+                    timeline.source.sourceAspect === "16:9" ? 16 / 9 : 1
+                  )}
+                />
+              </div>
+            )}
+
+            {mountPrimary && timeline.source.talkingHeadUrl && (
+              <div key="primary-talking-head" style={primaryStyle}>
+                {/* LAYER 1: Full Talking-Head / Gameplay / Uncropped Background Video */}
+                <OffthreadVideo
+                  src={timeline.source.talkingHeadUrl}
+                  muted={!usePrimaryVideoAudio}
+                  style={
+                    isFullNoCrop
+                      ? {
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "contain",
+                          position: "relative",
+                          zIndex: 1,
+                          filter: "drop-shadow(0 18px 44px rgba(0,0,0,0.62))",
+                        }
+                      : {
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                          objectPosition: `${p0PosX}% ${p0PosY}%`,
+                          transform: `scale(${p0Scale})`,
+                          transformOrigin: `${p0PosX}% ${p0PosY}%`,
+                          position: "relative",
+                          zIndex: 1,
+                        }
+                  }
                 />
 
                 {/* LAYER 2 (BEHIND SPEAKER): Depth Editorial Typography, Light-Leaks, Oval, & Neon Blobs */}

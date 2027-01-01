@@ -78,16 +78,22 @@ export const EditorialReel: React.FC<EditorialReelProps> = ({
     activeSceneIndex
   );
   const isDepthStyle = isDepthEditorialStyle(effectiveStyle);
+  const framingMode = timeline.framingMode ?? "auto";
+  const isLockedFullLayout =
+    framingMode === "gaming-full-pip" ||
+    framingMode === "gaming-split" ||
+    framingMode === "podcast-2-split" ||
+    framingMode === "full-no-crop";
   // Whenever NO motion graphic is active on screen (gaps between graphics or plain monologue),
   // automatically zoom smoothly back into FULL-FRAME MONOLOGUE instead of showing empty top space!
-  // For Depth Editorial styles (Amber Noir, Quiet-Luxury, Kinetic Lime, Royal Cobalt), always stay
-  // full-frame so kinetic graphics & typography layer directly BEHIND the speaker!
+  // For Depth Editorial styles & dedicated Gaming/Podcast/Full-No-Crop layouts, always stay full-frame.
   const graphicPresence = computeGraphicPresence(timeline.graphics, nowSec);
-  const splitMorph = isDepthStyle
-    ? 0
-    : effectiveStyle === "dark-spotlight"
-      ? graphicPresence
-      : rawSplitMorph * graphicPresence;
+  const splitMorph =
+    isDepthStyle || isLockedFullLayout
+      ? 0
+      : effectiveStyle === "dark-spotlight"
+        ? graphicPresence
+        : rawSplitMorph * graphicPresence;
 
   const isSplit = splitMorph > 0.5;
   const variation = resolveVariationProfile(

@@ -35,6 +35,7 @@ import {
   type BrandKit,
   type EditingStyle,
   type ExportOptions,
+  type FramingMode,
   type JobState,
   type LicenseStatus,
   type OutputAspectRatio,
@@ -93,6 +94,131 @@ const RATIO_OPTIONS: Array<{
   },
 ];
 
+const FRAMING_MODE_OPTIONS: Array<{
+  id: FramingMode;
+  titleId: string;
+  titleEn: string;
+  subId?: string;
+  subEn?: string;
+}> = [
+  { id: "auto", titleId: "Auto", titleEn: "Auto" },
+  {
+    id: "auto-active-speaker",
+    titleId: "Auto",
+    titleEn: "Auto",
+    subId: "ikut yang ngomong",
+    subEn: "follow active speaker",
+  },
+  {
+    id: "auto-stack-2",
+    titleId: "Auto",
+    titleEn: "Auto",
+    subId: "tumpuk 2 orang",
+    subEn: "stack 2 people",
+  },
+  { id: "full-1-person", titleId: "Full 1 orang", titleEn: "Full 1 person" },
+  {
+    id: "gaming-full-pip",
+    titleId: "Gaming full",
+    titleEn: "Gaming full",
+    subId: "+ facecam pojok",
+    subEn: "+ corner facecam",
+  },
+  {
+    id: "gaming-split",
+    titleId: "Gaming split",
+    titleEn: "Gaming split",
+    subId: "atas-bawah",
+    subEn: "top-bottom",
+  },
+  {
+    id: "podcast-2-split",
+    titleId: "Podcast 2 orang",
+    titleEn: "2-person Podcast",
+    subId: "atas-bawah",
+    subEn: "top-bottom",
+  },
+  { id: "full-no-crop", titleId: "Full tanpa crop", titleEn: "Full no crop" },
+];
+
+const FramingModeIcon: React.FC<{ mode: FramingMode; active: boolean }> = ({
+  mode,
+  active,
+}) => {
+  const stroke = active ? "var(--accent-ink)" : "var(--muted)";
+  const fill = active ? "var(--accent-ink)" : "var(--muted)";
+  return (
+    <svg width={24} height={32} viewBox="0 0 24 32" fill="none" style={{ flexShrink: 0 }}>
+      <rect x="2" y="2" width="20" height="28" rx="4" stroke={stroke} strokeWidth="1.6" />
+      {mode === "auto" && (
+        <>
+          <circle cx="12" cy="13.5" r="3" fill={fill} />
+          <path d="M7.5 22c0-2.5 2-4.2 4.5-4.2s4.5 1.7 4.5 4.2" fill={fill} />
+          <path d="M17.5 6.5l.6 1.5 1.4.6-1.4.6-.6 1.5-.6-1.5-1.4-.6 1.4-.6.6-1.5z" fill={fill} />
+        </>
+      )}
+      {mode === "auto-active-speaker" && (
+        <>
+          <circle cx="10.5" cy="14" r="2.8" fill={fill} />
+          <path d="M6.5 22c0-2.2 1.8-3.8 4-3.8s4 1.6 4 3.8" fill={fill} />
+          <path d="M15.8 11.5c1.1.8 1.6 2 1.6 3.2 0 1.2-.5 2.4-1.6 3.2" stroke={stroke} strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M17.8 9.8c1.6 1.2 2.4 2.9 2.4 4.9s-.8 3.7-2.4 4.9" stroke={stroke} strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
+        </>
+      )}
+      {mode === "auto-stack-2" && (
+        <>
+          <line x1="2.5" y1="16" x2="21.5" y2="16" stroke={stroke} strokeWidth="1.2" />
+          <circle cx="11.5" cy="8.5" r="2.1" fill={fill} />
+          <path d="M8 14.5c0-1.6 1.5-2.7 3.5-2.7s3.5 1.1 3.5 2.7" fill={fill} />
+          <path d="M17.5 5.5l.5 1.1 1.1.5-1.1.5-.5 1.1-.5-1.1-1.1-.5 1.1-.5.5-1.1z" fill={fill} />
+          <circle cx="12" cy="21" r="2.1" fill={fill} />
+          <path d="M8.5 27c0-1.6 1.5-2.7 3.5-2.7s3.5 1.1 3.5 2.7" fill={fill} />
+        </>
+      )}
+      {mode === "full-1-person" && (
+        <>
+          <circle cx="12" cy="13.5" r="3.4" fill={fill} />
+          <path d="M6.5 23.5c0-3 2.4-5 5.5-5s5.5 2 5.5 5" fill={fill} />
+        </>
+      )}
+      {mode === "gaming-full-pip" && (
+        <>
+          <rect x="13" y="5" width="6.5" height="6" rx="1.4" fill={fill} />
+          <rect x="6.5" y="18.5" width="11" height="6.5" rx="3.2" stroke={stroke} strokeWidth="1.5" />
+          <circle cx="9.8" cy="21.8" r="1" fill={fill} />
+          <circle cx="14.2" cy="21.8" r="1" fill={fill} />
+        </>
+      )}
+      {mode === "gaming-split" && (
+        <>
+          <line x1="2.5" y1="14" x2="21.5" y2="14" stroke={stroke} strokeWidth="1.2" />
+          <circle cx="12" cy="7.8" r="2.1" fill={fill} />
+          <path d="M8.5 13c0-1.5 1.5-2.5 3.5-2.5s3.5 1 3.5 2.5" fill={fill} />
+          <rect x="6.5" y="18.5" width="11" height="6.5" rx="3.2" stroke={stroke} strokeWidth="1.5" />
+          <circle cx="9.8" cy="21.8" r="1" fill={fill} />
+          <circle cx="14.2" cy="21.8" r="1" fill={fill} />
+        </>
+      )}
+      {mode === "podcast-2-split" && (
+        <>
+          <line x1="2.5" y1="16" x2="21.5" y2="16" stroke={stroke} strokeWidth="1.2" />
+          <circle cx="12" cy="8.5" r="2.2" fill={fill} />
+          <path d="M8.2 14.5c0-1.7 1.6-2.8 3.8-2.8s3.8 1.1 3.8 2.8" fill={fill} />
+          <circle cx="12" cy="21" r="2.2" fill={fill} />
+          <path d="M8.2 27c0-1.7 1.6-2.8 3.8-2.8s3.8 1.1 3.8 2.8" fill={fill} />
+        </>
+      )}
+      {mode === "full-no-crop" && (
+        <>
+          <rect x="4" y="11" width="16" height="10" rx="1.5" fill={fill} opacity="0.85" />
+          <line x1="6" y1="6.5" x2="18" y2="6.5" stroke={stroke} strokeWidth="1.3" strokeDasharray="2 2" opacity="0.65" />
+          <line x1="6" y1="25.5" x2="18" y2="25.5" stroke={stroke} strokeWidth="1.3" strokeDasharray="2 2" opacity="0.65" />
+        </>
+      )}
+    </svg>
+  );
+};
+
 export const CreateView: React.FC<{
   brands: BrandKit[];
   settings: SettingsState | null;
@@ -143,6 +269,7 @@ export const CreateView: React.FC<{
   const [brollFiles, setBrollFiles] = useState<File[]>([]);
   const [bgmFile, setBgmFile] = useState<File | null>(null);
   const [aspectRatio, setAspectRatio] = useState<OutputAspectRatio>("9:16");
+  const [framingMode, setFramingMode] = useState<FramingMode>("auto");
   const [projectId, setProjectId] = useState("");
   const [clipCount, setClipCount] = useState(1);
   const [targetClipSec, setTargetClipSec] = useState(60);
@@ -379,6 +506,7 @@ export const CreateView: React.FC<{
       if (bgmFile) form.append("bgm", bgmFile);
       form.append("brandId", brandId);
       form.append("aspectRatio", aspectRatio);
+      form.append("framingMode", framingMode);
       if (projectId.trim()) form.append("projectId", projectId.trim());
       if (clipStart.trim()) form.append("clipStart", clipStart.trim());
       if (clipEnd.trim()) form.append("clipEnd", clipEnd.trim());
@@ -1124,6 +1252,43 @@ export const CreateView: React.FC<{
                   })}
                 </div>
               </div>
+
+              {/* Smart AI Framing / Reframe Mode (2x4 Grid — Auto, Active Speaker, Gaming PiP/Split, Podcast 2, Full No Crop) */}
+              {aspectRatio !== "16:9" && (
+                <div className="field">
+                  <label>
+                    {bi(
+                      "Mode Framing AI (Potongan & Layout Kamera)",
+                      "AI Framing Mode (Smart Reframe & Camera Layout)"
+                    )}
+                  </label>
+                  <div className="framing-mode-grid">
+                    {FRAMING_MODE_OPTIONS.map((opt) => {
+                      const selected = framingMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`framing-mode-card ${selected ? "selected" : ""}`}
+                          onClick={() => setFramingMode(opt.id)}
+                        >
+                          <FramingModeIcon mode={opt.id} active={selected} />
+                          <div style={{ minWidth: 0, textAlign: "left" }}>
+                            <div className="framing-mode-title">
+                              {bi(opt.titleId, opt.titleEn)}
+                            </div>
+                            {opt.subId && (
+                              <div className="framing-mode-sub">
+                                {bi(opt.subId, opt.subEn ?? opt.subId)}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="field">
                 <label>

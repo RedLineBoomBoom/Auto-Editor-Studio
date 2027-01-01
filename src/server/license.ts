@@ -462,7 +462,7 @@ export async function activateLicenseKey(
           licenseKey: cleaned.toUpperCase(),
           hwid,
           deviceName: os.hostname(),
-          appVersion: "0.4.0",
+          appVersion: "0.5.0",
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as {

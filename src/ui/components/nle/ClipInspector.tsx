@@ -16,6 +16,8 @@ import type {
   BrandKit,
   CaptionChunk,
   EditingStyle,
+  FacecamBox,
+  FramingMode,
   GraphicOverlay,
   LicenseStatus,
   SceneSegment,
@@ -1259,6 +1261,132 @@ export const ClipInspector: React.FC<ClipInspectorProps> = ({
             );
           })}
         </select>
+      </div>
+
+      {/* LIVE SMART FRAMING MODE SWITCHER (8 MODES) + FACECAM CROP TUNING */}
+      <div
+        style={{
+          padding: "10px 11px",
+          borderRadius: 10,
+          background: "rgba(255,255,255,0.025)",
+          border: "1px solid var(--border)",
+          marginBottom: 12,
+        }}
+      >
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label>Mode Framing AI (Live Update)</label>
+          <select
+            className="select"
+            value={timeline.framingMode ?? "auto"}
+            onChange={(e) =>
+              onUpdateTimeline({
+                ...timeline,
+                framingMode: e.target.value as FramingMode,
+              })
+            }
+          >
+            <option value="auto">Auto (Pintar Otomatis)</option>
+            <option value="auto-active-speaker">Auto — ikut yang ngomong</option>
+            <option value="auto-stack-2">Auto — tumpuk 2 orang</option>
+            <option value="full-1-person">Full 1 orang</option>
+            <option value="gaming-full-pip">Gaming full + facecam pojok</option>
+            <option value="gaming-split">Gaming split atas-bawah</option>
+            <option value="podcast-2-split">Podcast 2 orang atas-bawah</option>
+            <option value="full-no-crop">Full tanpa crop (Blur Fill)</option>
+          </select>
+        </div>
+
+        {(timeline.framingMode === "gaming-full-pip" ||
+          timeline.framingMode === "gaming-split") &&
+          (() => {
+            const fc: FacecamBox = timeline.source.facecamBox ?? {
+              x: 0.02,
+              y: 0.62,
+              w: 0.24,
+              h: 0.34,
+              corner: "bottom-left",
+            };
+            const patchFc = (patch: Partial<FacecamBox>) => {
+              onUpdateTimeline({
+                ...timeline,
+                source: {
+                  ...timeline.source,
+                  hasGamingFacecam: true,
+                  facecamBox: { ...fc, ...patch },
+                },
+              });
+            };
+            return (
+              <div style={{ marginTop: 10, paddingTop: 9, borderTop: "1px dashed var(--border)" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", marginBottom: 6 }}>
+                  Area Kotak Facecam di Video Asli (Live Crop)
+                </div>
+                <div className="grid-even" style={{ marginBottom: 6 }}>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>X ({Math.round(fc.x * 100)}%)</label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={85}
+                      value={Math.round(fc.x * 100)}
+                      onChange={(e) => patchFc({ x: parseInt(e.target.value, 10) / 100 })}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Y ({Math.round(fc.y * 100)}%)</label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={85}
+                      value={Math.round(fc.y * 100)}
+                      onChange={(e) => patchFc({ y: parseInt(e.target.value, 10) / 100 })}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
+                </div>
+                <div className="grid-even" style={{ marginBottom: 6 }}>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Lebar ({Math.round(fc.w * 100)}%)</label>
+                    <input
+                      type="range"
+                      min={10}
+                      max={60}
+                      value={Math.round(fc.w * 100)}
+                      onChange={(e) => patchFc({ w: parseInt(e.target.value, 10) / 100 })}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Tinggi ({Math.round(fc.h * 100)}%)</label>
+                    <input
+                      type="range"
+                      min={12}
+                      max={65}
+                      value={Math.round(fc.h * 100)}
+                      onChange={(e) => patchFc({ h: parseInt(e.target.value, 10) / 100 })}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
+                </div>
+                {timeline.framingMode === "gaming-full-pip" && (
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Posisi Pojok PiP</label>
+                    <select
+                      className="select"
+                      value={fc.corner}
+                      onChange={(e) =>
+                        patchFc({ corner: e.target.value as FacecamBox["corner"] })
+                      }
+                    >
+                      <option value="top-right">Kanan Atas</option>
+                      <option value="top-left">Kiri Atas</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
       </div>
 
       {/* STATIC TEMPLATE vs GENERATIVE STYLE LIVE SWITCHER */}

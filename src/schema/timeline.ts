@@ -39,6 +39,8 @@ export const CameraShotSchema = z.object({
   endSec: z.number().positive(),
   focusX: z.number().min(0.05).max(0.95),
   focusY: z.number().min(0.05).max(0.85),
+  /** Index inside speakers[] identifying who is actively speaking during this shot */
+  activeSpeakerIndex: z.number().int().min(0).max(2).optional(),
   /** When >= 2 speakers share a 16:9 shot, VideoStage auto-splits into N clean stacked panels! */
   speakers: z.array(SpeakerFocusSchema).optional(),
 });
@@ -233,6 +235,29 @@ export const ASPECT_RATIO_DIMENSIONS: Record<
   "16:9": { width: 1920, height: 1080 },
 };
 
+export const FramingModeSchema = z.enum([
+  "auto",
+  "auto-active-speaker",
+  "auto-stack-2",
+  "full-1-person",
+  "gaming-full-pip",
+  "gaming-split",
+  "podcast-2-split",
+  "full-no-crop",
+]);
+export type FramingMode = z.infer<typeof FramingModeSchema>;
+
+export const FacecamBoxSchema = z.object({
+  x: z.number().min(0).max(0.95),
+  y: z.number().min(0).max(0.95),
+  w: z.number().min(0.08).max(0.75),
+  h: z.number().min(0.08).max(0.75),
+  corner: z
+    .enum(["top-left", "top-right", "bottom-left", "bottom-right"])
+    .default("top-right"),
+});
+export type FacecamBox = z.infer<typeof FacecamBoxSchema>;
+
 export const StyleModeSchema = z.enum(["static", "generative"]);
 export type StyleMode = z.infer<typeof StyleModeSchema>;
 
@@ -285,6 +310,7 @@ export const TimelineEDLSchema = z.object({
   brandId: z.string(),
   styleMode: StyleModeSchema.default("static"),
   editingStyle: EditingStyleSchema.default("brand-default"),
+  framingMode: FramingModeSchema.optional(),
   variationSeed: z.number().int().nonnegative().default(0),
   variantSlot: z.number().int().nonnegative().optional(),
   fps: z.number().int().positive().default(30),
@@ -297,6 +323,8 @@ export const TimelineEDLSchema = z.object({
     sourceAspect: z.enum(["9:16", "16:9", "other"]).default("9:16"),
     faceCenterX: z.number().min(0).max(1).default(0.5),
     faceCenterY: z.number().min(0).max(1).default(0.38),
+    hasGamingFacecam: z.boolean().optional(),
+    facecamBox: FacecamBoxSchema.optional(),
     audioMasterUrl: z.string().optional(),
     bgmPath: z.string().optional(),
   }),

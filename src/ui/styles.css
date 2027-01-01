@@ -1751,6 +1751,57 @@ textarea {
   background: rgba(217, 107, 56, 0.22);
 }
 
+/* 2x4 Smart AI Framing Mode Selector Grid */
+.framing-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.framing-mode-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  min-height: 52px;
+}
+
+.framing-mode-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.framing-mode-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px rgba(217, 107, 56, 0.28);
+}
+
+.framing-mode-title {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.framing-mode-sub {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+.framing-mode-card.selected .framing-mode-sub {
+  color: var(--accent-ink);
+  opacity: 0.9;
+}
+
 .wizard-footer {
   margin-top: 20px;
   padding: 14px 18px;
